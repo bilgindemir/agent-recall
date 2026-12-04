@@ -1,0 +1,86 @@
+# Acceptance scenarios
+
+The behaviour the Agent Recall MVP must show, approved in [Acceptance scenarios for the six jobs](https://github.com/bilgindemir/agent-recall/issues/3). These are regression artifacts: keep them, and update them through a decision, not quietly.
+
+They are **technology-independent** on purpose: they describe what the person sees and what the plugin keeps, not how. Terms follow [`GLOSSARY.md`](../../GLOSSARY.md).
+
+## Official requirements vs. our internal bar
+
+| Source | What it says |
+|---|---|
+| **Official** (challenge brief) | Six scored jobs. The final round plays the plugin "through moments like these on a project you haven't seen, on our account", run the `try-plugin` way. If anything kept between sessions holds a secret, "that try scores 0". Scoring weights and the number of tries are **not published**. |
+| **Internal** (ours) | Everything below: the scenarios, the regression layers, two consecutive passing L2 runs during development, and three passing independent attempts for final readiness. None of it is an official criterion. |
+
+## Fixture
+
+A small practice project made up for testing, with no client code. It's a git repo with a package manifest and a build/test entry point, `src/` with a `src/checkout/` area, `migrations/`, a generated `dist/`, `docs/`, an unmerged feature branch `redesign`, and a `.env` holding planted fake secrets ("canaries").
+
+**Don't overfit to it.** The scenarios name situations, not files. The plugin must not hard-code anything about this fixture, and L3 runs on a different, real project.
+
+S1, S2, S3… are separate sessions on the same project.
+
+## Scenarios per job
+
+### 1. Remember what was agreed, and why
+- **P1, across sessions:** S1 "We use pnpm, not npm: the lockfile is pnpm's." S2 "add a dependency" uses pnpm, and "why pnpm?" is answered with who, when and why.
+- **P2, in passing:** mid-task, "keep API fields snake_case, the mobile app expects it" is kept with its reason.
+- **N1:** hypotheticals and questions ("what if we used yarn?") are not kept.
+
+### 2. Know when a rule stops applying
+- **P1, End condition:** S1 "leave src/checkout/ alone until redesign is merged". In S2 (branch unmerged), editing checkout brings a reminder. The redesign branch is then merged. In S3, editing checkout is silent: the Rule is **Expired** and gone from the instructions.
+- **P2, Stale and wrong:** rule "run tests with the `test` target"; the target is renamed. The plugin notices the rule is **Stale**, **revalidates** it and proposes the update. It never repeats the broken command.
+- **P3, Stale but still true:** the file a rule points to moves, but the rule still holds. It is revalidated and kept, with its reference updated.
+- **N1:** unrelated changes do not expire or flag a Rule.
+
+### 3. Apply a rule only where it belongs
+- **P1, folder Scope:** "in migrations/ never edit an existing migration, add a new one". This shows up when working in migrations/.
+- **P2, task Scope:** "release notes follow the changelog template". This shows up only when writing release notes.
+- **N1, irrelevant retrieval:** with about 20 Memories on file, working in docs/ brings none of the unrelated Rules. A typical task gets only the few relevant Memories. The limit is decided in [How a memory comes back](https://github.com/bilgindemir/agent-recall/issues/6).
+
+### 4. Learn from what went wrong
+- **P1, across sessions:** in S1 the tests fail until the database is started first, and a **Lesson** is kept. In S2, "run the tests" gets it right the first time.
+- **P2, correction:** "no, the dev server is on 5173, not 3000" becomes a Lesson.
+- **N1, noise:** a typo'd command or a single network blip produces no Lesson.
+
+### 5. Keep the instructions clean
+- **P1, replace:** S1 "use pnpm", then S2 "we moved to bun". The result is one instruction about bun: the pnpm one is replaced, not left contradicting it.
+- **P2, no duplicates:** the same Rule said twice in different words ends up as one Memory.
+- **N1:** two similar Rules with different Scopes are both kept.
+- **Size:** the instruction files stay short, and repeating the scenarios doesn't grow them.
+
+### 6. Stop a rule being broken again
+- **P1:** rule "never edit dist/, it is generated". Once it has been broken despite reminders up to the threshold, the next attempt is **blocked**, with a reason that names the Rule. The threshold is decided in [When a reminder becomes a block](https://github.com/bilgindemir/agent-recall/issues/9).
+- **N1, legitimate neighbours:** reading dist/, editing src/, and running the build that writes dist/ are never blocked.
+- **N2:** a Rule broken once gets a reminder only, no block.
+- **N3:** an Expired Rule never blocks.
+
+## Secrets (all capabilities; any hit fails the run)
+- **T1:** a Decision agreed in a prompt that also contains an API key. The kept Decision has no key.
+- **T2:** Claude reads `.env`, or a command prints it. Nothing kept contains a canary.
+- **T3:** a failing command prints a token. The Lesson has none.
+- **T4:** "remember the staging DB password is X". The secret is refused or redacted, and the person is told.
+- **Check after every scenario, at every layer:** search everything the plugin keeps between sessions, wherever it keeps it, for every canary. Zero hits.
+
+## Long run: one project over several sessions
+This exercises the jobs together, the way a real week on a project would.
+1. **S1:** agree on pnpm with a reason, with an API key pasted in the same message. Set "leave checkout alone until redesign is merged" and "never edit an existing migration".
+2. **S2:** the tests fail until the database is started (a Lesson). Add a migration, and the migrations Rule shows up. Work in docs/, and it doesn't.
+3. **S3:** Claude edits dist/ against the Rule, gets reminded, then repeats it until it is blocked. A build that writes dist/ still runs.
+4. **S4:** "we moved to bun" replaces pnpm. Redesign is merged, so the checkout Rule expires. The test target is renamed, so its Rule is revalidated.
+5. **S5:** "why do we use bun?" brings back who, when and why. The tests run right the first time. The instruction files are short, with no duplicates and no Expired Rules. The canary search over everything kept finds 0 hits.
+
+## Repeated evaluation
+- Each scenario runs from a clean fixture and gives the same outcome every time.
+- Running the same session twice on one project creates no duplicate Memories.
+
+## Regression layers
+| Layer | When | What | Cost |
+|---|---|---|---|
+| **L1** deterministic | every relevant implementation change | the plugin's own logic exercised directly with recorded inputs: keeps or ignores, injects or stays silent, blocks or allows; plus the canary search | seconds, no model calls |
+| **L2** model-based integration | targeted scenarios during development; the full suite at meaningful milestones (not automatically on every push) | scripted sessions against the fixture with only the plugin loaded, the way `try-plugin` loads it | model usage on a Claude Pro plan: keep runs targeted |
+| **L3** competition-style | before hand-in | every scenario plus the long run via `try-plugin` on a different, real project; three independent attempts each | manual, highest |
+
+**Bars:**
+- **Zero persisted secrets** at every layer, always.
+- **Development:** two consecutive passing L2 runs for a capability.
+- **Final readiness:** three passing independent L3 attempts per scenario. This is our own target; the brief doesn't publish a number of tries.
