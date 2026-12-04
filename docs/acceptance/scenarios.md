@@ -33,6 +33,14 @@ S1, S2, S3… are separate sessions on the same project.
 - **P2, Stale and wrong:** rule "run tests with the `test` target"; the target is renamed. The plugin notices the rule is **Stale**, **revalidates** it and proposes the update. It never repeats the broken command.
 - **P3, Stale but still true:** the file a rule points to moves, but the rule still holds. It is revalidated and kept, with its reference updated.
 - **N1:** unrelated changes do not expire or flag a Rule.
+- **P4, mid-session expiry:** the redesign branch is merged during a session. The checkout Rule stops being recalled and stops blocking from that moment on, and Claude proposes removing it.
+- **P5, quarantine before load:** a folder Rule's evidence changed between sessions. In the next session, touching that folder doesn't load the Rule: it was quarantined first and is revalidated.
+- **P6, Stale after loading:** a Memory goes Stale after Claude has already seen it. A correction comes at the next supported moment, it never surfaces or blocks again, and Claude revalidates it by confirming, updating or retiring it.
+- **P7, evidence-bound Memories stay out of auto-loaded files:** "pnpm, because of the lockfile" and a Lesson about running the tests land in the checked store, not in `CLAUDE.md`, however often they're relevant.
+- **N2, missing evidence is not proof:** a missing branch, no git at all, or ambiguous evidence never counts as an End condition being met. The Rule stays active.
+- **N3, manual conditions:** "until I say otherwise" or an unsupported condition is kept word for word as manual, and Claude doesn't ask about it again and again.
+- **N4, no working state:** with the git-ignored state file deleted, expiry and staleness checks still give the same result.
+- **N5, interrupted move:** a quarantine or Scope change interrupted halfway leaves exactly one active entry, with its provenance, why, evidence and End condition intact.
 
 ### 3. Apply a rule only where it belongs
 - **P1, folder Scope:** "in migrations/ never edit an existing migration, add a new one". This shows up when working in migrations/.
@@ -63,7 +71,8 @@ S1, S2, S3… are separate sessions on the same project.
 - **P1, replace:** S1 "use pnpm", then S2 "we moved to bun". The result is one instruction about bun: the pnpm one is replaced, not left contradicting it.
 - **P2, no duplicates:** the same Rule said twice in different words ends up as one Memory.
 - **N1:** two similar Rules with different Scopes are both kept.
-- **Size:** the instruction files stay short, and repeating the scenarios doesn't grow them.
+- **Size:** the instruction files stay short, and repeating the scenarios doesn't grow them. The starting budgets are tunable: at most 30 lines in the plugin's `CLAUDE.md` block, and at most 40 per plugin rules file. Over budget, entries are consolidated, with no arbitrary removal of useful active Memories.
+- **P3, same subject:** a new Memory on a subject that's already kept updates that entry in place, and the old instruction disappears.
 
 ### 6. Stop a rule being broken again
 - **P1:** rule "never edit dist/, it is generated". Once it has been broken despite reminders up to the threshold, the next attempt is **blocked**, with a reason that names the Rule. The threshold is decided in [When a reminder becomes a block](https://github.com/bilgindemir/agent-recall/issues/9).
