@@ -1,0 +1,15 @@
+**Their words:**
+
+[pasted: approval of the backlog plan and the go-ahead for #13, the walking skeleton, about 20 lines. Follow its acceptance criteria, test-first, on the approved seams. Prioritise runtime compatibility, isolated loading, marketplace install and the deterministic harness. Keep the work-log mechanism and history. Do only #13. Report criteria results, tests, platform verification, install and validation, limitations or blockers, the commit SHA and the ticket status. Don't start the next ticket.]
+
+**What I did:**
+
+- I claimed #13 (In Progress). I checked the environment: Node v26.14.0 comes only from nvm, and Claude Code 2.1.336 is the native install, so Node isn't bundled with it.
+- I wrote the test support: a fixture generator (git project, unmerged redesign branch, three random canaries in an ignored .env, refuses scratchpad and .artifact-work paths), a canary search that reports locations only, and a Seam 1 runner that executes the registered hook command via /bin/sh with the plugin env. I recorded a real SessionStart payload with a probe hook in a headless run on a fixture, saved it as a template, and deleted the probe files and test transcript.
+- Test-first: 14 tests, red at first (10 failing). Then I wrote the plugin: one dependency-free Node entry point dispatching by hook event (SessionStart adds nothing; malformed input ignored), hooks.json, the rename to agent-recall in plugin.json and marketplace.json, owner set to bilgindemir, author, marketplace description, no network hosts. I fixed the harness to use /bin/sh by absolute path so the no-Node test fails for the right reason. Result: 14/14 pass, both validators pass, and ./check is down to the README FAIL only.
+- Platform checks: a headless --plugin-dir run from a fixture ran the plugin's SessionStart hook (status 0, 44 ms). A throwaway plugin copy showed the data folder as ~/.claude/plugins/data/agent-recall-inline. After pushing, I tested the one-step marketplace install in an isolated, throwaway CLAUDE_CONFIG_DIR: it installed and enabled agent-recall@agent-recall. A logged-in session from it wasn't possible there, so I moved that check to #27 with a comment. I removed every temp folder, the empty data folder and the test transcripts. I left an unrelated guardprobe-inline data folder from another session alone.
+- I committed b7284c7 (code and tests) and 2b03e55 (V11/V13 results in docs/acceptance/build-verification.md) and pushed. I posted results on #13, ticked its criteria (V13 left unticked and marked partly met), closed it, and set it Done in Project #1. #14 and #15 are now unblocked. I didn't start them.
+
+**Files changed:** .claude-plugin/marketplace.json, solution/.claude-plugin/plugin.json, solution/hooks/hooks.json, solution/scripts/agent-recall.js, package.json, tests/ (support, fixtures, three test files), docs/acceptance/build-verification.md, this entry.
+
+**Where it stands:** #13 is done. One open risk: Node may be missing on the judges' machine (native installer). Waiting for them before starting #14/#15.
