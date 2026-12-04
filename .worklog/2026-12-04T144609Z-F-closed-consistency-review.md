@@ -1,0 +1,14 @@
+**Their words:**
+
+[pasted: their decisions on F round 1, about 50 lines. Q1: accept. Q2: accept, with safeguards: missing branches, no git info or ambiguous evidence are not proof; no invented conditions or network; unsupported stays manual; don't ask about the same manual condition repeatedly. Q3: accept; expired rules stop recall and blocking immediately; guarded removal proposal; works without state; don't assume git keeps history. Q4: accept, with safeguards: tell real duplicates from different memories and scopes; moves keep provenance, rationale, evidence and end condition, with no duplicate active entries; handle interrupted moves. Q5: accept as tunable; consolidate, don't remove at random. Q6: accept; respect hook timing; revalidate before recall or blocking; independent of state. Q7 to Q9 stay approved. Reconcile ADR 0001 and related decisions, update the scenarios and map, close F, commit at a coordinated checkpoint. Terminal 2 has claimed H: don't claim it. Then do a focused cross-ticket consistency review, reporting only material contradictions or blockers. No extra research tickets; get to /to-spec soon.]
+
+**What I did:**
+
+- I pulled main (556ee11 from their other session closing G). I rewrote docs/adr/0001-hybrid-memory-storage-in-the-project.md so placement goes by Scope and by whether a Memory needs checking, with the verified load order, the context-can't-be-removed limit, the corrected note on the invalid comment test, state independence, and no assumption that git keeps history. I added job 2 scenarios P4 to P7 and N2 to N5, plus job 5 budgets and P3, to docs/acceptance/scenarios.md.
+- I committed only my files (ADR 0001, scenarios, my three earlier work-log entries) as 722939d and pushed. I left Terminal 2's work-log entry and its later scenario edits uncommitted for that session.
+- I posted F's resolution on #7 and closed it. The shell swallowed two backticked `CLAUDE.md` mentions in that comment, so I patched the comment to restore them. I carried "expired or stale never blocks, check at block time" to #9 as a comment only, without claiming it. I added F's line to the map and set #7 Done in the project.
+- I read G's resolution (#8) and the recall timing correction (#6) for the review. I found one material contradiction: plugin-initiated "quarantine" writes conflict with ADR 0002/0003 and the capture scenario "nothing written outside a visible edit". I proposed dropping quarantine, since the amended ADR 0001 makes it unnecessary (Stale computed at check time). I also noted a build point on interrupted moves. I made neither change and am waiting for approval.
+
+**Files changed:** docs/adr/0001-hybrid-memory-storage-in-the-project.md, docs/acceptance/scenarios.md, three earlier .worklog entries (committed in 722939d), this entry.
+
+**Where it stands:** F is done. Waiting for their OK on the quarantine fix. H is in Terminal 2. Then the map is done and /to-spec is next.

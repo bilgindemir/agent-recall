@@ -45,7 +45,7 @@ A moment in the conversation that may hold a **Memory** worth keeping. It ends a
 _Avoid_: trigger, hit, candidate
 
 **Proposal**:
-A visible edit that would keep, change or retire a **Memory** in its one place. Once applied, it is accepted, whether the person approved it in a prompt or their permission mode allowed it automatically.
+A visible edit that would keep, change or retire a **Memory** in its one place. Once applied, it is accepted, whether the person approved it in a prompt or their permission mode allowed it automatically, except a Proposal that weakens a **Block**, which needs the person's own approval.
 _Avoid_: suggestion, pending change
 
 **Revalidation**:

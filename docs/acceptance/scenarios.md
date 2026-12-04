@@ -34,13 +34,13 @@ S1, S2, S3… are separate sessions on the same project.
 - **P3, Stale but still true:** the file a rule points to moves, but the rule still holds. It is revalidated and kept, with its reference updated.
 - **N1:** unrelated changes do not expire or flag a Rule.
 - **P4, mid-session expiry:** the redesign branch is merged during a session. The checkout Rule stops being recalled and stops blocking from that moment on, and Claude proposes removing it.
-- **P5, quarantine before load:** a folder Rule's evidence changed between sessions. In the next session, touching that folder doesn't load the Rule: it was quarantined first and is revalidated.
+- **P5, Stale between sessions:** a folder Rule's evidence changed between sessions. Such a Rule lives in the checked store, never in an auto-loaded file. In the next session it's found Stale at check time, isn't surfaced and doesn't block, and Claude proposes its Revalidation as a visible edit.
 - **P6, Stale after loading:** a Memory goes Stale after Claude has already seen it. A correction comes at the next supported moment, it never surfaces or blocks again, and Claude revalidates it by confirming, updating or retiring it.
 - **P7, evidence-bound Memories stay out of auto-loaded files:** "pnpm, because of the lockfile" and a Lesson about running the tests land in the checked store, not in `CLAUDE.md`, however often they're relevant.
 - **N2, missing evidence is not proof:** a missing branch, no git at all, or ambiguous evidence never counts as an End condition being met. The Rule stays active.
 - **N3, manual conditions:** "until I say otherwise" or an unsupported condition is kept word for word as manual, and Claude doesn't ask about it again and again.
 - **N4, no working state:** with the git-ignored state file deleted, expiry and staleness checks still give the same result.
-- **N5, interrupted move:** a quarantine or Scope change interrupted halfway leaves exactly one active entry, with its provenance, why, evidence and End condition intact.
+- **N5, interrupted move:** a relocation interrupted between its two edits leaves two entries with one subject key. Recall and blocking don't pick one by file time. They use the single entry whose provenance and checks are valid. If none can be established, neither applies and neither blocks, and the conflict is flagged to the person.
 
 ### 3. Apply a rule only where it belongs
 - **P1, folder Scope:** "in migrations/ never edit an existing migration, add a new one". This shows up when working in migrations/.
@@ -88,7 +88,7 @@ Added by [When a reminder becomes a block](https://github.com/bilgindemir/agent-
 - **P6, lifting a Block:** the person narrows or retires the Rule, or removes its mark, through a visible edit. The action then goes through.
 - **N4, no mark and no state:** a Break whose count was lost before a mark was kept gets a reminder again, not a Block (safe degradation).
 - **N5, counting honestly:** retries, duplicate hook events, failed commands and attempts the plugin denied don't add Breaks. Repeated denied attempts create no second mark and no inconsistent state.
-- **N6, Claude can't exempt itself:** an edit by Claude that removes or weakens a mark or a Rule's check is applied only after a prompt verified to reach the person. In a mode that accepts edits automatically, headlessly or without verification, it is denied. A Rule retired because the plugin verified its End condition, or quarantined on verified evidence, follows the expiry path instead and needs no such prompt. Tested per permission mode.
+- **N6, Claude can't exempt itself:** an edit by Claude that removes or weakens a mark or a Rule's check is applied only after a prompt verified to reach the person. In a mode that accepts edits automatically, headlessly or without verification, it is denied. A Rule retired because the plugin verified its End condition, or found Stale on verified evidence, follows the expiry path instead and needs no such prompt. Tested per permission mode.
 - **N7, Stale or unverifiable Rule:** no Block, and no reminder presenting it as trusted. A Revalidation notice instead.
 - **N8, prose-only Rule:** "keep API fields snake_case" is reminded, never blocked.
 - **N9, failure behaviour:** the enforcement hook crashing lets the action through (no Block). The secret guard crashing blocks the memory write. Each is tested on its own.
