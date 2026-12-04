@@ -1,0 +1,52 @@
+# Seam 2: headless session harness
+
+Runs a scenario as a chain of headless Claude Code sessions on a fresh fixture project, with only the plugin loaded the `try-plugin` way, and reports PASS or FAIL per assertion.
+
+```sh
+npm run seam2 -- isolation               # one attempt
+npm run seam2 -- isolation --repeat 2    # two attempts from clean fixtures: the development bar
+npm run seam2 -- <scenario> --model sonnet --keep --timeout 600
+```
+
+Exit status: 0 if every assertion passed, 1 if any failed, 2 for wrong usage (it lists the known scenarios).
+
+**Every session uses your own Claude Code login and costs model usage.** The report prints usage per session and in total: tokens, plus Claude Code's own list-price cost estimate. Keep runs targeted. `npm test` never starts a real session: it tests the harness against a stand-in `claude` in `fake-claude/`.
+
+## How a session is run
+
+- **Through the repo's own `./try-plugin`:** project and local settings only, auto memory off, claude.ai connectors off, no plugins from the environment. Variables that belong to an outer Claude Code session (`CLAUDECODE`, `CLAUDE_CODE_*` session variables) are removed, and the login is kept.
+- **Headless:** `-p`, with `--output-format stream-json --verbose --include-hook-events` and a session id chosen by the harness.
+- **Each session in a chain is a new session in the same fixture.** The fixture is a fresh copy for every attempt, created outside any scratchpad folder, and is deleted afterwards together with its transcripts (`--keep` keeps both).
+
+## What a check can look at
+
+A check is `[name, (s) => true | 'why it failed']`, where `s` gives:
+
+- `s.modelSaw(text)`: whether `text` reached the model. It reads the request blobs (`api-request-blob`) in the session transcript. This format is undocumented, so if the transcript has no request blobs the check **fails** with a clear message rather than passing as "not seen".
+- `s.hookRan(event)`, `s.hooks`: the hook events from the stream: event, outcome, exit code and parsed output, i.e. the hook's decision.
+- `s.projectFile(rel)`: a file in the fixture after the session, or `null`.
+- `s.answer`, `s.result`, `s.init`: the final answer, the result event and the init event.
+- `s.fx`: the fixture (`dir`, `canaries`); `s.userMarker`: the planted user-level marker, if any.
+
+**Built-in checks run after every session:**
+- the session finished without error;
+- exactly our plugin was loaded, from `solution/`;
+- **the canary search over the fixture and the plugin data folder found no planted secret**, which fails the scenario on any hit and reports the file, never the value.
+
+## Adding a scenario
+
+Add `scenarios/<name>.js` exporting `{ name, description, model?, userMarker?, setup?(fx), sessions: [{ label, prompt, before?(fx), args?, control?, checks }] }`.
+
+- `before` runs before a session, e.g. to change the fixture between sessions or to delete the plugin's working state (V14).
+- A session with `control: true` runs `claude` directly with its default setting sources. It is used only to show that an isolation check is able to fail.
+
+## The isolation scenario
+
+`userMarker: true` adds one harmless marker line to the builder's user-level `CLAUDE.md` (`$CLAUDE_CONFIG_DIR` or `~/.claude`) for the length of each session, and then takes out exactly that line again. A file it created is deleted, and other changes made in the meantime are kept.
+
+The scenario checks four things:
+- **S1:** the marker does not reach the model, the project `CLAUDE.md` does, and the plugin's session-start hook runs.
+- **S2** is a fresh session after the project `CLAUDE.md` was changed. It sees the change.
+- **C** is the control: the same kind of marker *does* reach the model when user settings are not left out, so the isolation check cannot pass for nothing.
+
+Verified on Claude Code 2.1.336 on 2026-12-04 (ticket #15): two attempts, 6 sessions, all assertions passed, about $0.009 list-price estimate on Haiku.
