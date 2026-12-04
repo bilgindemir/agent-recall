@@ -176,22 +176,26 @@ function runSession({ scenario, session, fx, opts, configDir, env }) {
   const model = opts.model || session.model || scenario.model;
   // A control session deliberately runs claude directly with its default setting sources (user included),
   // to show that a check like "the user-level marker did not reach the model" can fail at all.
+  // A prompt or args may be a function of the fixture, e.g. to put a planted canary into the prompt.
+  const prompt = typeof session.prompt === 'function' ? session.prompt(fx) : session.prompt;
+  const extraArgs = typeof session.args === 'function' ? session.args(fx) : session.args || [];
   const args = [
     ...(session.control ? ['--plugin-dir', PLUGIN_DIR] : [fx.dir]),
-    '-p', session.prompt,
+    '-p', prompt,
     '--session-id', sessionId,
     '--output-format', 'stream-json',
     '--verbose',
     '--include-hook-events',
     ...(model ? ['--model', model] : []),
-    ...(session.args || []),
+    ...extraArgs,
   ];
   const planted = scenario.userMarker ? plantUserMarker({ configDir, marker: `USERMARK-${crypto.randomBytes(6).toString('hex')}` }) : null;
   let proc;
   try {
-    const run = { env, encoding: 'utf8', timeout: (opts.timeoutSec || 300) * 1000, maxBuffer: 64 * 1024 * 1024 };
+    // session.env overrides variables for this session only (e.g. a PATH without node).
+    const run = { env: { ...env, ...(session.env || {}) }, encoding: 'utf8', timeout: (opts.timeoutSec || 300) * 1000, maxBuffer: 64 * 1024 * 1024 };
     proc = session.control
-      ? spawnSync('claude', args, { ...run, cwd: fx.dir, env: { ...env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', ENABLE_CLAUDEAI_MCP_SERVERS: 'false' } })
+      ? spawnSync('claude', args, { ...run, cwd: fx.dir, env: { ...run.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', ENABLE_CLAUDEAI_MCP_SERVERS: 'false' } })
       : spawnSync(TRY_PLUGIN, args, { ...run, cwd: REPO_ROOT });
   } finally {
     if (planted) planted.restore();

@@ -104,6 +104,32 @@ test('a scenario runs as a chain of sessions in one clean fixture and reports pa
   endWithCanarySearch(t, f);
 });
 
+test('a session prompt and args can be built from the fixture, and a session can set its own environment', (t) => {
+  const f = fakeEnv(t);
+  let seenCanary = null;
+  const scenario = {
+    name: 'from-fixture',
+    sessions: [
+      {
+        label: 'S1',
+        prompt: (fx) => { seenCanary = fx.canaries[0]; return `remember SAY:${fx.canaries[0].slice(0, 4)}`; },
+        args: (fx) => ['--add-dir', fx.dir],
+        env: { AGENT_RECALL_TEST_MARK: 'session-one' },
+        checks: [],
+      },
+      { label: 'S2', prompt: 'plain SAY:beta', checks: [] },
+    ],
+  };
+  const report = run(scenario, f);
+  assert.equal(report.pass, true, formatReport(report));
+  const [one, two] = f.calls();
+  assert.equal(one.argv[one.argv.indexOf('-p') + 1], `remember SAY:${seenCanary.slice(0, 4)}`);
+  assert.equal(one.argv[one.argv.indexOf('--add-dir') + 1], one.cwd);
+  assert.equal(one.env.AGENT_RECALL_TEST_MARK, 'session-one');
+  assert.equal(two.env.AGENT_RECALL_TEST_MARK, undefined, 'a session environment applies to that session only');
+  endWithCanarySearch(t, f);
+});
+
 test('the built-in checks: a session must finish without error, and the plugin must be loaded', (t) => {
   const f = fakeEnv(t);
   const report = run({ name: 'error', sessions: [{ label: 'S1', prompt: 'FAIL-RESULT' }, { label: 'S2', prompt: 'fine' }] }, f);

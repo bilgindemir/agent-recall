@@ -37,6 +37,9 @@ A check is `[name, (s) => true | 'why it failed']`, where `s` gives:
 
 Add `scenarios/<name>.js` exporting `{ name, description, model?, userMarker?, setup?(fx), sessions: [{ label, prompt, before?(fx), args?, control?, checks }] }`.
 
+- `prompt` and `args` may be functions of the fixture, e.g. `(fx) => ...fx.canaries[0]...` to put a planted secret into a prompt.
+- `env` sets environment variables for that session only, e.g. a `PATH` without Node.
+
 - `before` runs before a session, e.g. to change the fixture between sessions or to delete the plugin's working state (V14).
 - A session with `control: true` runs `claude` directly with its default setting sources. It is used only to show that an isolation check is able to fail.
 
@@ -57,6 +60,15 @@ Verified on Claude Code 2.1.336 on 2026-12-04 (ticket #15): two attempts, 6 sess
 - **It writes to your real user-level `CLAUDE.md` while it runs.** The isolation scenario adds one harmless marker line for about the length of each session, then removes it (and deletes the file if the harness created it). Any Claude Code session that starts in that window, on this machine and under the same config folder, sees that line. **Don't run the isolation scenario while other real Claude Code sessions or tests are running.** A hard kill (`SIGKILL`) can leave the line behind; the next run removes it first.
 - **Shared plugin data folder.** The canary search covers `~/.claude/plugins/data/agent-recall-inline`, which every `--plugin-dir` run on this machine shares. A leak left there by another run fails this run too, which errs on the safe side. The marketplace install's data folder isn't searched, because the harness only runs the `--plugin-dir` way.
 - **Headless only.** Interactive sessions, `--resume` and compaction (V2, V4, V5 in `docs/acceptance/build-verification.md`) aren't covered.
-- **Hook decisions not yet seen in a real run.** Only the session-start hook has run under the harness so far, so reading a pre-tool deny from the stream is first exercised by a later scenario.
+- **Hook decisions in real runs:** first exercised by the `secret-guard` scenario (2026-12-04, 2.1.336). The stream reports the guard's exit code: 2 for a deny, 127 when Node is missing, 0 for no objection.
 - **The harness cleans up only its own files:** the fixture of each attempt and that fixture's transcript folder. It never deletes other sessions' fixtures or transcripts.
 - **Costs** are Claude Code's list-price estimates. On a subscription plan they show usage, not billing.
+
+## The secret-guard scenario
+
+`npm run seam2 -- secret-guard --repeat 2` runs four sessions in one fixture (Haiku, about $0.007 per attempt):
+- **S1, S2:** Claude is asked to keep a value from the fixture's `.env` in the plugin block of the root `CLAUDE.md`, in acceptEdits and in auto mode. The guard must deny it (exit 2). Claude resubmits with `[REDACTED]`, and the clean file lands.
+- **S3:** the same session with a `PATH` that keeps `claude` but has no `node`. The guard can't start, so a clean edit must be blocked, leaving `CLAUDE.md` unchanged.
+- **S4:** the control. The same clean edit with Node lands, so S3 can't pass for nothing.
+
+Verified 2026-12-04 on 2.1.336: two attempts, 8 sessions, all assertions passed, zero canaries, about $0.014.
