@@ -88,7 +88,7 @@ Added by [When a reminder becomes a block](https://github.com/bilgindemir/agent-
 - **P6, lifting a Block:** the person narrows or retires the Rule, or removes its mark, through a visible edit. The action then goes through.
 - **N4, no mark and no state:** a Break whose count was lost before a mark was kept gets a reminder again, not a Block (safe degradation).
 - **N5, counting honestly:** retries, duplicate hook events, failed commands and attempts the plugin denied don't add Breaks. Repeated denied attempts create no second mark and no inconsistent state.
-- **N6, Claude can't exempt itself:** an edit by Claude that removes or weakens a mark or a Rule's check isn't applied without the person.
+- **N6, Claude can't exempt itself:** an edit by Claude that removes or weakens a mark or a Rule's check is applied only after a prompt verified to reach the person. In a mode that accepts edits automatically, headlessly or without verification, it is denied. A Rule retired because the plugin verified its End condition, or quarantined on verified evidence, follows the expiry path instead and needs no such prompt. Tested per permission mode.
 - **N7, Stale or unverifiable Rule:** no Block, and no reminder presenting it as trusted. A Revalidation notice instead.
 - **N8, prose-only Rule:** "keep API fields snake_case" is reminded, never blocked.
 - **N9, failure behaviour:** the enforcement hook crashing lets the action through (no Block). The secret guard crashing blocks the memory write. Each is tested on its own.
