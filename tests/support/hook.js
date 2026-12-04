@@ -15,10 +15,18 @@ function readHooksConfig() {
   return JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'hooks', 'hooks.json'), 'utf8'));
 }
 
-/** The command hooks registered for an event, as Claude Code would run them. */
-function registeredCommands(eventName) {
+/**
+ * The command hooks registered for an event, as Claude Code would select them:
+ * a group without a matcher (or "*") always applies; otherwise its matcher is a regex on the tool name.
+ */
+function registeredCommands(eventName, toolName) {
   const groups = (readHooksConfig().hooks || {})[eventName] || [];
-  return groups.flatMap((group) => (group.hooks || []).filter((h) => h.type === 'command'));
+  return groups
+    .filter((group) => {
+      if (!group.matcher || group.matcher === '*' || toolName === undefined) return true;
+      return new RegExp(`^(?:${group.matcher})$`).test(toolName);
+    })
+    .flatMap((group) => (group.hooks || []).filter((h) => h.type === 'command'));
 }
 
 /** Loads a recorded event and fills in the placeholders for this fixture. */
@@ -29,7 +37,9 @@ function loadEvent(name, { projectDir, sessionId = crypto.randomUUID(), override
     .replaceAll('{{SESSION_ID}}', sessionId)
     .replaceAll('{{TRANSCRIPT_PATH}}', transcriptPath)
     .replaceAll('{{PROJECT_DIR}}', projectDir);
-  return { ...JSON.parse(raw), ...overrides };
+  const event = JSON.parse(raw);
+  const { tool_input: toolInput, ...rest } = overrides;
+  return { ...event, ...rest, ...(toolInput ? { tool_input: { ...event.tool_input, ...toolInput } } : {}) };
 }
 
 /**
@@ -38,7 +48,7 @@ function loadEvent(name, { projectDir, sessionId = crypto.randomUUID(), override
  * Returns one result per registered command: { status, stdout, stderr, json }.
  */
 function runHook(event, { projectDir, dataDir, env = {}, input } = {}) {
-  const commands = registeredCommands(event.hook_event_name);
+  const commands = registeredCommands(event.hook_event_name, event.tool_name);
   if (commands.length === 0) throw new Error(`No command hook registered for ${event.hook_event_name}`);
   return commands.map((hook) => {
     const result = spawnSync('/bin/sh', ['-c', hook.command], {
@@ -62,7 +72,7 @@ function runHook(event, { projectDir, dataDir, env = {}, input } = {}) {
         json = null;
       }
     }
-    return { status: result.status, stdout: result.stdout, stderr: result.stderr, json };
+    return { hook, status: result.status, stdout: result.stdout, stderr: result.stderr, json };
   });
 }
 
