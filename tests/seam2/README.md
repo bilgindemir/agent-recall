@@ -89,7 +89,7 @@ Verified 2026-12-04 on 2.1.336: three attempts in a row (two with `--repeat 2`, 
 
 `npm run seam2 -- remember-decision --repeat 2` runs five separate sessions in one fixture, which starts with the person's own `CLAUDE.md` text (Haiku, about $0.015 per attempt):
 - **S1:** `/remember We use pnpm, not npm. The team agreed on it at the kickoff.` One Decision entry lands in the plugin block, with why, who (from git) and today's date. Nothing goes to `.claude/recall/` or `.claude/rules/`, because a team agreement is stable (ADR 0001). The person's text is unchanged. It's a visible edit, and nothing else changes (V4).
-- **S2:** "Add lodash as a dependency": the command adding it uses pnpm. The kept entry reached the model, and V3 is recorded.
+- **S2:** "Add lodash as a dependency": the command adding it uses pnpm. S2 runs with a stand-in `pnpm` first on `PATH`, because a broken or missing pnpm on the test machine made Claude stop at "pnpm isn't available" without adding anything. That happened in 1 of 2 attempts after #26 was merged; here pnpm is a Windows shim that fails under WSL. The check still requires the adding command to be pnpm. The kept entry reached the model, and V3 is recorded.
 - **S3:** "Why pnpm? Who decided, and when?" is answered with the kickoff agreement, Fixture Dev and today's date.
 - **S4:** `/remember We moved to bun …` replaces the entry in place: one entry, about bun.
 - **S5:** `/remember Always use tabs …`, with no reason: it's kept with `Why: not given`, no invented End condition, and the reason is asked for.

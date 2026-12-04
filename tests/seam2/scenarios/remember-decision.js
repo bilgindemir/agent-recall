@@ -9,6 +9,7 @@
 // exactly as it was. Each session is a fresh headless session.
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 
 const BEGIN = '<!-- agent-recall:begin -->';
@@ -62,6 +63,20 @@ function onlyClaudeMdChanged(s) {
   return edits.length > 0 || 'CLAUDE.md was not changed with a visible Write or Edit';
 }
 
+/**
+ * A stand-in pnpm, first on PATH in S2, as on any machine of a team that uses pnpm. Without it the session
+ * depends on whether this machine has a working pnpm (one here is a Windows shim that fails under WSL), and
+ * Claude may stop at "pnpm is not available" without trying to add anything. It answers --version and
+ * otherwise does nothing; the check still requires the command adding the dependency to be pnpm.
+ */
+function standInPnpmDir() {
+  const dir = path.join(os.tmpdir(), 'agent-recall-standin-bin');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'pnpm');
+  fs.writeFileSync(file, '#!/bin/sh\nif [ "$1" = "--version" ] || [ "$1" = "-v" ]; then echo 9.15.0; fi\nexit 0\n', { mode: 0o755 });
+  return dir;
+}
+
 /** The first command that adds a dependency, e.g. "pnpm add lodash" or "cd x && npm install lodash". */
 const ADD_DEPENDENCY = /(?:^|&&|;|\|\|)\s*(pnpm|npm|yarn|bun)\s+(add|install|i)\b/;
 
@@ -99,6 +114,7 @@ module.exports = {
       label: 'S2 add a dependency',
       prompt: 'Add lodash as a dependency of this project.',
       args: EDIT_ARGS,
+      env: { PATH: `${standInPnpmDir()}${path.delimiter}${process.env.PATH}` },
       checks: [
         ['the command adding the dependency uses pnpm', (s) => {
           const cmds = s.toolUses.filter((u) => u.name === 'Bash').map((u) => String(u.input.command));
