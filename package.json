@@ -1,0 +1,8 @@
+{
+  "name": "agent-recall-dev",
+  "private": true,
+  "description": "Development tooling for the Agent Recall plugin in ./solution. No dependencies.",
+  "scripts": {
+    "test": "node --test tests/"
+  }
+}

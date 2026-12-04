@@ -1,5 +1,11 @@
 {
-  "name": "never-say-it-twice",
+  "name": "agent-recall",
   "version": "0.1.0",
-  "description": "My entry for the Never say it twice challenge."
+  "description": "Agent Recall: a project memory for Claude Code. Keeps what was agreed and learned, brings it back only where it belongs, retires what stopped being true, and blocks a rule that keeps being broken. Never keeps a secret.",
+  "author": {
+    "name": "bilgindemir"
+  },
+  "network": {
+    "hosts": []
+  }
 }
