@@ -94,7 +94,12 @@ What the plugin can honestly claim about Secrets (V8; #14 and #26; Claude Code 2
   - Another plugin or a mod overriding a hook.
   - The PowerShell and Monitor tools.
   - Claude Code's own transcripts and file snapshots in `~/.claude`.
-- **Detection limits (#14).** A value that isn't in `.env` and isn't phrased as an assignment ("password is X", `PASSWORD=X`) can be missed when it is short or low in entropy.
+- **Recognising a value that isn't in `.env` (#14; measured in #26).** A password phrased as an assignment ("password is X", "password: X", "password = X") was always recognised. Phrased as "password X" or "X as its password", 11 to 27 in 200 23-character random values were missed. **Every** 12-character password, all-lowercase password and passphrase was missed. The guard, the sweep and the watch share this recogniser, so all three miss these. In the real T4 sessions Claude refused on its own. Details and the script to reproduce it: [secret-recognition-exploration.md](secret-recognition-exploration.md).
+- **Where known values come from.** Only the project's root `.env*` files (up to 512 KB each; a link that leads outside the project is skipped) and secret-named environment variables. A value kept anywhere else (`config/secrets.yml`, `.npmrc`, a subfolder's `.env`) is recognised only by the pattern layers above.
+- **What the sweep and the watch look at.** Only the root `CLAUDE.md` (the plugin block is cleaned, the rest reported), the plugin's own `.claude/rules/agent-recall*.md` files and `.claude/recall/`. A Secret in a nested `CLAUDE.md`, `CLAUDE.local.md` or the person's own rules files is neither cleaned nor reported. Memory files over 1 MB, files past the first 500, folders more than 6 deep under `.claude/recall/`, and links are skipped.
+- **Cleaning can take more than the value.** When replacing the recognised value doesn't clear a finding, the whole line becomes `[REDACTED]`. If that still doesn't clear it, the whole file, or the whole text inside the block, does. The block markers and the person's own text are never touched. The Seam 1 tests never reached this fallback.
+- **A file name that holds a Secret** is reported without its name. It is not renamed, and it is left out of the watch list.
+- **The file-change watch needs Claude Code to run `FileChanged` hooks.** The 2.1.336 binary says they never run under `claude mcp serve --transport http`.
 
 **Unverified:**
 - `bypassPermissions`, `-p` with no mode, `dontAsk`, and interactive prompting mode (#27).
