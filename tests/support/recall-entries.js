@@ -46,4 +46,23 @@ const extraVersionEntry = entry({
   cues: ['version bump', 'new version', 'this version'],
 });
 
-module.exports = { entry, RELEASE_NOTES, twentyEntries, extraVersionEntry };
+/** An evidence fingerprint, as defined in ADR 0001 (amended, #21): the first 16 hex of the content's sha256. */
+function fingerprint(content) {
+  return require('node:crypto').createHash('sha256').update(content).digest('hex').slice(0, 16);
+}
+
+/** The checked always-relevant Decision "pnpm, because of the lockfile" (P7), with the fixture's real fingerprint. */
+function lockfileDecision(projectDir) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const lock = fs.readFileSync(path.join(projectDir, 'pnpm-lock.yaml'));
+  return entry({
+    key: 'pnpm-lockfile',
+    kind: 'decision',
+    scope: 'always',
+    text: "Use pnpm, not npm. Why: the lockfile is pnpm's. (Decision by Fixture Dev, 2026-12-04)",
+    extra: `evidence=pnpm-lock.yaml#${fingerprint(lock)}`,
+  });
+}
+
+module.exports = { entry, RELEASE_NOTES, twentyEntries, extraVersionEntry, fingerprint, lockfileDecision };

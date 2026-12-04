@@ -103,7 +103,7 @@ function guard(event, env) {
   if (kinds.length) return denySecret(place, kinds);
 
   // Entry hygiene: one entry per subject key, and the person's text outside the plugin block untouched.
-  const problem = entryProblem({ projectDir, file, kind: location.kind, before, after });
+  const problem = entryProblem({ projectDir, file, kind: location.kind, before, after, known });
   return problem ? deny(problem, 'Agent Recall') : null;
 }
 

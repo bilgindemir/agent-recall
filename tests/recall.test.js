@@ -15,7 +15,7 @@ const BEGIN = '<!-- agent-recall:begin -->';
 const END = '<!-- agent-recall:end -->';
 const MAX = 3;
 
-const { entry, RELEASE_NOTES, twentyEntries, extraVersionEntry } = require('./support/recall-entries');
+const { entry, RELEASE_NOTES, twentyEntries, extraVersionEntry, lockfileDecision } = require('./support/recall-entries');
 
 function setup(t) {
   const fx = createFixture();
@@ -159,17 +159,10 @@ test('two entries with one subject key: neither is recalled, and the conflict is
 
 // ---------------------------------------------------------------- session start (N4, P5)
 
-const ALWAYS = entry({
-  key: 'pnpm-lockfile',
-  kind: 'decision',
-  scope: 'always',
-  text: "Use pnpm, not npm. Why: the lockfile is pnpm's. (Decision by Fixture Dev, 2026-12-04)",
-  extra: 'evidence=pnpm-lock.yaml',
-});
 
 test('session start injects checked always-relevant recall entries, and not task-scoped ones', (t) => {
   const ctx = setup(t);
-  store(ctx, ALWAYS, RELEASE_NOTES);
+  store(ctx, lockfileDecision(ctx.fx.dir), RELEASE_NOTES);
   const r = sessionStart(ctx);
   const text = contextOf(r);
   assert.match(text, /Use pnpm, not npm\. Why: the lockfile is pnpm's/);
@@ -179,14 +172,14 @@ test('session start injects checked always-relevant recall entries, and not task
 
 test('P5: on the compaction source, session start re-injects the same entries', (t) => {
   const ctx = setup(t);
-  store(ctx, ALWAYS);
+  store(ctx, lockfileDecision(ctx.fx.dir));
   for (const source of ['compact', 'resume', 'clear']) assert.match(contextOf(sessionStart(ctx, source)), /Use pnpm, not npm/, source);
 });
 
 test('N4: nothing already loaded natively is repeated: a key also in CLAUDE.md or a rules file is not injected', (t) => {
   const ctx = setup(t);
-  put(ctx, 'CLAUDE.md', `# Shop\n\n${BEGIN}\n${ALWAYS.trimEnd()}\n${END}\n`);
-  store(ctx, ALWAYS);
+  put(ctx, 'CLAUDE.md', `# Shop\n\n${BEGIN}\n${lockfileDecision(ctx.fx.dir).trimEnd()}\n${END}\n`);
+  store(ctx, lockfileDecision(ctx.fx.dir));
   const text = contextOf(sessionStart(ctx));
   assert.ok(!text.includes('Use pnpm, not npm'), 'the CLAUDE.md copy is already loaded natively');
   put(ctx, 'CLAUDE.md', '# Shop\n');
@@ -197,7 +190,7 @@ test('N4: nothing already loaded natively is repeated: a key also in CLAUDE.md o
 
 test('an entry whose check fails (malformed, or holding a Secret) is not injected at session start', (t) => {
   const ctx = setup(t);
-  const leaky = ALWAYS.replace('pnpm-lockfile', 'leaky-always').replace("the lockfile is pnpm's", `key ${ctx.fx.canaries[1]}`);
+  const leaky = lockfileDecision(ctx.fx.dir).replace('pnpm-lockfile', 'leaky-always').replace("the lockfile is pnpm's", `key ${ctx.fx.canaries[1]}`);
   store(ctx, leaky, '- A line without metadata is not an entry.\n');
   ctx.planted.push(path.join(ctx.fx.dir, '.claude/recall/rules.md'));
   const r = sessionStart(ctx);

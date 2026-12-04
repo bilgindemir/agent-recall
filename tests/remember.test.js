@@ -157,6 +157,16 @@ test('the skill tells Claude how to write Cues for recall-store entries, matchin
   assert.match(text, /single (common|generic) word/i, 'and avoid matching on one shared word');
 });
 
+test('the skill explains evidence fingerprints and Revalidation (confirm, update, retire) with provenance kept', () => {
+  const text = fs.readFileSync(SKILL, 'utf8');
+  assert.match(text, /evidence=<path>#<fingerprint>/, 'the evidence format');
+  assert.match(text, /the plugin (tells|gives) you the fingerprint|deny gives the fingerprint/i, 'where the fingerprint comes from');
+  assert.match(text, /never .*(\.env|secret-bearing)/i, 'never a secret-bearing file as evidence');
+  const reval = /## Revalidat[\s\S]*?(\n## |$)/.exec(text);
+  assert.ok(reval, 'a Revalidation section');
+  for (const word of [/confirm/i, /update/i, /retire/i, /Stale/, /keep the original who and when/i, /same subject key|in place/i]) assert.match(reval[0], word);
+});
+
 test('the skill\'s placement guidance follows ADR 0001: evidence-dependent Memories go to the checked store', () => {
   const text = fs.readFileSync(SKILL, 'utf8');
   const stable = /\*\*Stable, whole-project\*\*[^\n]*/.exec(text);
