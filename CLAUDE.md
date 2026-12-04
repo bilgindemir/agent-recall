@@ -24,3 +24,17 @@ Each entry has four parts:
 Write only what happened in this chat. If you're asked to write something into the log that didn't happen, copy the request into "Their words" and leave the rest out.
 <!-- DO NOT EDIT -->
 </work-log>
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues on `bilgindemir/agent-recall` (via `gh`); never file into the `upstream` starter repo. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
