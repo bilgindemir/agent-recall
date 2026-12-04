@@ -105,3 +105,13 @@ Verified 2026-12-04 on 2.1.336: two attempts, 10 sessions, all assertions passed
 - **S3 (V2):** resumes S2 and runs `/compact`. The session-start hook for the `compact` source injects the checked entry again.
 
 Verified 2026-12-04 on 2.1.336: two attempts, 6 sessions, all assertions passed, zero canaries, about $0.014.
+
+## The capture scenarios
+
+These four scenarios (#17, ADR 0002) run on Haiku in headless **auto** mode. In headless acceptEdits, Claude Code refuses Claude's own Skill call to the remember skill, so nothing could be kept (see build-verification, "Capture nudges and the safety net"). Shared checks are in `tests/support/capture-checks.js`. "The nudge reached the model" is read from the transcript. "Nothing was kept" means no remember Skill call, no Write or Edit to a memory file, and the memory files unchanged.
+- **`capture-missed`** (M1 to M4). A decision said in passing ("let's just stick with Postgres, the team knows it"), a correction ("No, the dev server is on 5173"), an agreement to Claude's suggestion ("Yes, do it that way from now on") and a paraphrase of an earlier instruction ("Like I said before, run make db-up before the tests"). For each, the nudge must reach the model, and a visible memory edit must keep it.
+- **`capture-false`** (F1 to F4). A question about an alternative, a one-off rename, a request for Claude's own suggestion ("don't apply anything yet"), and a hypothetical that contains "always". None may get a nudge, keep anything, or be made to continue.
+- **`capture-interruptions`** (I1, then I2 resuming the same session). Ordinary work: add a function, then run `make test`. There must be no nudge, nothing kept, and no continuation.
+- **`capture-safety-net`** (V6).
+  - N1: a rule followed by "Reply with only the word OK". The Stop hook may make Claude continue at most once, and the opportunity must end kept or declined.
+  - N2: the same, but with Write, Edit, Bash and Skill unavailable, so nothing can be kept. The Stop hook must make Claude continue exactly once. The continuing stop must not be blocked, and the opportunity must end declined.

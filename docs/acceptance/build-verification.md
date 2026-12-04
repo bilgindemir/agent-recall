@@ -108,3 +108,34 @@ What the plugin can honestly claim about Secrets (V8; #14 and #26; Claude Code 2
 - "Tab to amend".
 - Two hooks both rewriting.
 - The watch on a directory, or after `/rewind`.
+
+## Capture nudges and the safety net (for the README)
+
+What the plugin does to capture a Memory said in passing, and its limits (#17; ADR 0002; Claude Code 2.1.336).
+
+**How it works:**
+- **The nudge.** A deterministic, keyword-based signal on each prompt decides whether it looks like a Capture opportunity: a decision, rule, correction or agreement meant to last. Only then does Claude get one fixed nudge line, which never repeats the prompt. Claude decides whether there is something to keep, and keeps it as a visible edit.
+- **What the signal ignores.** It skips code blocks, inline code, quoted lines and links, as well as questions, hypotheticals, "never mind" and one-off markers ("here", "this time"). It also skips slash commands (`/remember` already keeps), and prompts the person didn't type (loop and schedule wake-ups, system prompts).
+- **The safety net (Stop).** When an opportunity flagged this turn was neither kept nor declined, Claude is asked to continue once. "Kept" means a memory file changed; "declined" means Claude's last message says "Not keeping: …". It never asks twice for one opportunity, never while Claude is already continuing because of a Stop hook, and never when the state couldn't be saved. An opportunity still open at the next prompt counts as declined, and a declined one isn't raised again in the session. The hook fails open.
+- **Working state.** `.claude/recall/state.local.json` holds session ids, 12-character hex opportunity ids, statuses, times and a 16-character hex fingerprint of the memory files. It never holds prompt text. It is written atomically. A missing or broken file is treated as empty. The plugin adds `state.local.json` to `.claude/recall/.gitignore`, creating that one-line file if needed. The #26 sweep leaves the state file untouched (Seam 1).
+- **Cost.** No model or network calls. Measured locally: prompt hook 36 to 44 ms median; Stop hook about 26 ms with nothing open; a flagging prompt and the Stop that handles it take 63 ms together. The timeout is 10 s.
+
+**Measured accuracy of the signal** (`node tests/explore/capture-signal.js`; all prompts made up). On prompts written after tuning, measured once before any change:
+- 0 of 55 ordinary work prompts were flagged.
+- About 60 to 67% of naturally phrased decisions were caught: 9 of 15, then 10 of 15.
+
+Across the 138 ordinary prompts and 65 natural decisions in the four sets, the final signal flags none of the ordinary prompts and misses 6 decisions. Sets 1 to 3 were used for tuning, so those last figures are not an estimate.
+
+**Limitations:**
+- **Recall.** Decisions phrased as plain statements of how things are ("Tests go in `__tests__` next to the code", "Staging deploys happen only on Fridays"), or a fact after a word of assent ("Right, the worker runs on port 9000"), get no nudge and no safety net. Whether Claude keeps them depends on its own judgement and the `/remember` skill's description, which no test here covers. The signal is English only.
+- **"Kept"** means any change to a memory file during the turn, including the person's own edit or a sweep cleaning one. That can only cause a missed reminder, never an extra one.
+- **"Declined"** is recognised only by the words "Not keeping". If Claude declines in other words, the safety net asks once.
+- **Repeats.** A decision repeated in different words later in the same session is a new opportunity and can be nudged again. The same words are not.
+- **The watch.** Once the state file exists at a session start, it is on the file-change watch list. Each write triggers a quick check that finds nothing to clean.
+- **The repo.** `.claude/recall/.gitignore` is a new visible file in the person's repository.
+- **Claude's own skill call needs permission.** After a nudge, Claude keeps the Memory by invoking the remember skill itself, with the Skill tool. Claude Code asks permission for that call unless `Skill(agent-recall:remember)` is allowed or the session is in auto mode.
+  - Interactive: the person sees a permission prompt (not verified here, #27).
+  - Headless `-p` in acceptEdits: the call is refused ("Execute skill: agent-recall:remember. The user can add the allow rule …"). Claude then keeps nothing, and after the safety net says "Not keeping: … blocked". In all 12 capture-missed sessions run in acceptEdits (3 attempts, 2026-12-04), Claude's first tool call was the Skill call, and no memory edit was made. The refusal text and the "Not keeping" replies were read in the 4 sessions whose transcripts were kept.
+  - Headless auto: Terminal 1's probe for #21 found the Skill call allowed, and Writes under `.claude/recall/` landing. The capture scenarios therefore run in auto.
+  - A `/remember` the person types loads the skill without the Skill tool, so it works in every mode tested.
+- **Unverified.** Interactive sessions (prompting and auto-accept modes) are left to #27; this was tested headless only.
