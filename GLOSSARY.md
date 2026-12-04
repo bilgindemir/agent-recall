@@ -1,0 +1,41 @@
+# Agent Recall
+
+A Claude Code plugin that gives Claude a project memory: it keeps what was agreed and learned while working, and brings it back where and when it matters.
+
+## Language
+
+**Memory**:
+Anything the plugin keeps about a project between sessions. Every **Decision**, **Rule** and **Lesson** is a Memory.
+_Avoid_: note, fact, knowledge item
+
+**Decision**:
+A **Memory** of something agreed, with who agreed it, when, and why.
+_Avoid_: agreement, choice
+
+**Rule**:
+A **Memory** that instructs, with a **Scope** where it applies and, optionally, an **End condition** after which it no longer does.
+_Avoid_: instruction, guideline, policy
+
+**Lesson**:
+A **Memory** of how the project really works, learned from a failure.
+_Avoid_: learning, gotcha, mistake
+
+**Scope**:
+The folders, tasks or moments a **Rule** is meant for; outside its Scope the Rule stays silent.
+_Avoid_: context, area
+
+**End condition**:
+The event or state after which a **Rule** stops applying, such as a branch being merged.
+_Avoid_: expiry date, TTL
+
+**Expired**:
+A **Rule** whose **End condition** has been met. An Expired Rule no longer applies.
+_Avoid_: obsolete, outdated
+
+**Stale**:
+A **Memory** whose underlying code or evidence has changed since it was kept. A Stale Memory is not necessarily wrong: it must be **Revalidated** before it is trusted again.
+_Avoid_: outdated, invalid
+
+**Revalidation**:
+Checking a **Stale** **Memory** against the project as it is now, which confirms it, updates it, or retires it.
+_Avoid_: refresh, re-check
