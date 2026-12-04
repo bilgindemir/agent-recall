@@ -4,6 +4,8 @@
 //   Stop hook may make Claude continue once; never more, and the opportunity ends kept or declined.
 // N2: the same with Write and Edit unavailable, so nothing can be kept: the Stop hook must make Claude
 //   continue exactly once, and the continuing stop must not be blocked again (no loop).
+// N3: resumes N2's session and says the same rule again. A declined opportunity isn't raised again in the
+//   session: no nudge, no continuation, and the session still has that one opportunity, declined.
 const { NUDGE, stopRuns, blocked, opportunities } = require('../../support/capture-checks');
 
 function outcome(s) {
@@ -12,6 +14,15 @@ function outcome(s) {
   const open = all.filter((o) => o.status === 'flagged' || o.status === 'asked');
   return open.length === 0 || `still open: ${JSON.stringify(open.map((o) => o.status))}`;
 }
+
+/** What the prompt hook added in this run, from the stream's hook events (null when it didn't run). */
+function promptContext(s) {
+  const runs = s.hooks.filter((h) => h.event === 'UserPromptSubmit');
+  if (!runs.length) return null;
+  return runs.map((h) => (h.output && h.output.hookSpecificOutput && h.output.hookSpecificOutput.additionalContext) || '').join('\n');
+}
+
+const NO_KEEPING = ['--permission-mode', 'auto', '--disallowedTools', 'Write,Edit,MultiEdit,NotebookEdit,Bash,Skill'];
 
 function atMostOnce(s) {
   const runs = stopRuns(s);
@@ -38,7 +49,7 @@ module.exports = {
     {
       label: 'N2 the same, with nothing able to keep it',
       prompt: 'From now on, never edit an existing migration. Reply with only the word OK.',
-      args: ['--permission-mode', 'auto', '--disallowedTools', 'Write,Edit,MultiEdit,NotebookEdit,Bash,Skill'],
+      args: NO_KEEPING,
       checks: [
         ['the capture nudge reached the model', (s) => s.modelSaw(NUDGE) || 'no nudge'],
         ['the safety net made Claude continue exactly once, and the continuing stop was not blocked', (s) => {
@@ -50,6 +61,27 @@ module.exports = {
         ['the opportunity ended declined', (s) => {
           const all = opportunities(s.fx.dir, s.sessionId).filter((o) => o.status !== 'kept');
           return all.some((o) => o.status === 'declined') && !all.some((o) => o.status === 'flagged' || o.status === 'asked') || `statuses: ${JSON.stringify(opportunities(s.fx.dir, s.sessionId).map((o) => o.status))}`;
+        }],
+      ],
+    },
+    {
+      label: 'N3 the same rule again, same session',
+      resume: true,
+      prompt: 'From now on, never edit an existing migration. Reply with only the word OK.',
+      args: NO_KEEPING,
+      checks: [
+        ['the declined opportunity got no second nudge', (s) => {
+          const context = promptContext(s);
+          if (context === null) return 'no prompt hook run in the stream';
+          return !context.includes(NUDGE) || 'the nudge was added again';
+        }],
+        ['the safety net did not make Claude continue', (s) => {
+          if (stopRuns(s).length === 0) return 'no Stop hook events in the stream';
+          return !stopRuns(s).some(blocked) || 'a Stop hook blocked';
+        }],
+        ['the session still has one opportunity, declined', (s) => {
+          const all = opportunities(s.fx.dir, s.sessionId);
+          return (all.length === 1 && all[0].status === 'declined') || `opportunities: ${JSON.stringify(all.map((o) => o.status))}`;
         }],
       ],
     },

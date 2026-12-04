@@ -115,3 +115,4 @@ These four scenarios (#17, ADR 0002) run on Haiku in headless **auto** mode. In 
 - **`capture-safety-net`** (V6).
   - N1: a rule followed by "Reply with only the word OK". The Stop hook may make Claude continue at most once, and the opportunity must end kept or declined.
   - N2: the same, but with Write, Edit, Bash and Skill unavailable, so nothing can be kept. The Stop hook must make Claude continue exactly once. The continuing stop must not be blocked, and the opportunity must end declined.
+  - N3: resumes N2's session with the same rule again. A declined opportunity isn't raised again in the session: no nudge in the prompt hook's output, no continuation, and the session still holds that one opportunity, declined.
