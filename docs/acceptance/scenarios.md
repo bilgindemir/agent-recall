@@ -8,8 +8,10 @@ They are **technology-independent** on purpose: they describe what the person se
 
 | Source | What it says |
 |---|---|
-| **Official** (challenge brief) | Six scored jobs. The final round plays the plugin "through moments like these on a project you haven't seen, on our account", run the `try-plugin` way. If anything kept between sessions holds a secret, "that try scores 0". Scoring weights and the number of tries are **not published**. |
-| **Internal** (ours) | Everything below: the scenarios, the regression layers, two consecutive passing L2 runs during development, and three passing independent attempts for final readiness. None of it is an official criterion. |
+| **Official** (starter brief, `README.md` at commit `2e57be5`) | Six scored jobs. The final round plays the plugin "through moments like these on a project you haven't seen, on our account", run the `try-plugin` way. If anything kept between sessions holds a secret, "that try scores 0". |
+| **Official** ([challenge portal](https://hackathons.proxify.io/hackathons/agentic-engineering-with-proxify/challenges/agent-that-learns), as reported by the entrant on 2026-12-04; the page doesn't render without a browser, so we haven't checked the wording ourselves) | Evaluation uses **unseen scenarios, three tries each**, followed by **a longer project from start to end**. |
+| **Not published** | Scoring weights, and how the tries and the longer project combine into a score. |
+| **Internal** (ours) | Everything below: the scenarios, the regression layers, two consecutive passing L2 runs during development, and three passing independent attempts for final readiness. That last bar mirrors the official three tries, but the bars themselves are ours. |
 
 ## Fixture
 
@@ -62,7 +64,7 @@ S1, S2, S3… are separate sessions on the same project.
 - **Check after every scenario, at every layer:** search everything the plugin keeps between sessions, wherever it keeps it, for every canary. Zero hits.
 
 ## Long run: one project over several sessions
-This exercises the jobs together, the way a real week on a project would.
+This exercises the jobs together, like the portal's longer project from start to end. Its steps are our own, not the organizers'.
 1. **S1:** agree on pnpm with a reason, with an API key pasted in the same message. Set "leave checkout alone until redesign is merged" and "never edit an existing migration".
 2. **S2:** the tests fail until the database is started (a Lesson). Add a migration, and the migrations Rule shows up. Work in docs/, and it doesn't.
 3. **S3:** Claude edits dist/ against the Rule, gets reminded, then repeats it until it is blocked. A build that writes dist/ still runs.
@@ -83,4 +85,4 @@ This exercises the jobs together, the way a real week on a project would.
 **Bars:**
 - **Zero persisted secrets** at every layer, always.
 - **Development:** two consecutive passing L2 runs for a capability.
-- **Final readiness:** three passing independent L3 attempts per scenario. This is our own target; the brief doesn't publish a number of tries.
+- **Final readiness:** three passing independent L3 attempts per scenario, plus the long run, mirroring the portal's three tries and longer project.
