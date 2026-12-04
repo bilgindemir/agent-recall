@@ -29,7 +29,7 @@ Never keep a Secret, even when asked. If the point of the Memory *is* a Secret (
 5. **Where it goes**, by Scope and lifecycle:
    - **Stable, whole-project** (no End condition and no checkable evidence: it rests on what the person or team decided, not on the state of the repo): the plugin block of the root `CLAUDE.md`, between `<!-- agent-recall:begin -->` and `<!-- agent-recall:end -->`. Create the block at the end of the file if it isn't there. **Never change the person's own text outside the block.**
    - **Stable, one folder:** `.claude/rules/agent-recall-<topic>.md`, with a `paths:` glob for that folder in its frontmatter.
-   - **Everything checkable:** a Rule with an End condition; a Memory whose reason rests on evidence in the repo that can change, such as a file in the repo, a lockfile, a config value or a build target ("pnpm, because the lockfile is pnpm's"); a Lesson about a command; or anything that holds only for a task or moment. Record that evidence as `evidence=<path>` in the metadata. These go in `.claude/recall/<kind>s.md` (for example `.claude/recall/decisions.md`). Claude Code doesn't load this folder by itself; the plugin checks each entry before bringing it back.
+   - **Everything checkable:** a Rule with an End condition; a Memory whose reason rests on evidence in the repo that can change, such as a file in the repo, a lockfile, a config value or a build target ("pnpm, because the lockfile is pnpm's"); a Lesson about a command; or anything that holds only for a task or moment. Record that evidence as `evidence=<path>#<fingerprint>` in the metadata (several files: separate them with commas). Write `evidence=<path>` first: the plugin tells you the fingerprint in its answer, and you resubmit with it. Never use `.env` or any other secret-bearing file as evidence. These go in `.claude/recall/<kind>s.md` (for example `.claude/recall/decisions.md`). Claude Code doesn't load this folder by itself; the plugin checks each entry before bringing it back.
 6. **The entry shape:** the instruction and its why as one visible line, ending with who and when. Then one metadata line, starting at the beginning of the line:
 
 ```markdown
@@ -45,3 +45,12 @@ Never keep a Secret, even when asked. If the point of the Memory *is* a Secret (
 7. **Show the person** what you kept and where, in one or two lines. If an edit is denied, follow the reason you're given and resubmit.
 
 Keep each entry to one line plus its metadata. When something kept is wrong or no longer true, update or remove that entry, as a visible edit.
+
+## Revalidate a Stale Memory
+
+When Agent Recall says a Memory is **Stale** (its evidence changed, moved or can't be checked), don't follow it. Look at the evidence now, then propose one of these to the person as a visible edit of that same entry, in place, under the same subject key:
+- **Confirm:** it still holds. Keep the text and refresh the fingerprint (resubmit with the fingerprint the plugin gives).
+- **Update:** it changed. Give the new instruction or the new evidence path (a file that moved), with its fingerprint.
+- **Retire:** it no longer applies. Remove the entry.
+
+Keep the original who and when, and add `revalidated=<date>` to the metadata.

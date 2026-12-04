@@ -6,7 +6,9 @@
 // Checks today: the entry is well formed; its visible text holds no Secret; no other entry shares its subject
 // key (if two in the store do, neither applies and the conflict is flagged); an entry whose key is already in
 // the root CLAUDE.md block or a plugin rules file is loaded natively, so it isn't repeated (N4).
-// End conditions and evidence checks join this list in #20 and #21.
+// Then the lifecycle step (lib/lifecycle.js): a Stale entry (#21: its evidence changed, is missing or can't be
+// checked) is left out, and a correction names it by subject key, never as an instruction, and asks for
+// Revalidation. Expired entries (#20) go through the same step.
 // Injected text is the visible line only (instruction, why, provenance), never the metadata.
 // Recall writes nothing and keeps no state: every check works from the project files alone.
 
@@ -15,6 +17,7 @@ const path = require('node:path');
 const { matchCues } = require('./cues');
 const { loadKnownValues, findSecrets } = require('./secrets');
 const { entriesIn, otherMemoryFiles } = require('./entries');
+const { lifecycleStatus } = require('./lifecycle');
 
 const MAX_PER_MOMENT = 3;
 const MAX_FILES = 100;
@@ -74,6 +77,7 @@ function readStore(projectDir) {
         kind: fields.kind,
         scope: fields.scope,
         cues: (fields.cues || '').split('|').map((c) => c.trim()).filter(Boolean),
+        evidence: fields.evidence || '',
         visible,
       });
     });
@@ -90,7 +94,11 @@ function nativeKeys(projectDir) {
   return keys;
 }
 
-/** The entries that pass their checks, and the subject keys found in conflict. */
+/**
+ * The entries that pass their checks ({ ok }), the Stale ones with why ({ stale }), and the subject keys
+ * found in conflict. An entry that fails a basic check (malformed, a Secret, a conflict, loaded natively) is
+ * in neither list.
+ */
 function checkedEntries(projectDir, env) {
   const all = readStore(projectDir);
   const known = loadKnownValues(projectDir, env);
@@ -98,7 +106,7 @@ function checkedEntries(projectDir, env) {
   const count = new Map();
   for (const e of all) count.set(e.key, (count.get(e.key) || 0) + 1);
   const conflicts = new Set([...count].filter(([, n]) => n > 1).map(([k]) => k));
-  const ok = all.filter(
+  const basic = all.filter(
     (e) =>
       e.key &&
       e.visible &&
@@ -108,7 +116,26 @@ function checkedEntries(projectDir, env) {
       !native.has(e.key) &&
       findSecrets(e.visible, known).length === 0,
   );
-  return { ok, conflicts, all };
+  const ok = [];
+  const stale = [];
+  for (const e of basic) {
+    const status = lifecycleStatus(e, { projectDir, known });
+    if (status.status === 'active') ok.push(e);
+    else if (status.status === 'stale') stale.push({ ...e, why: status.why, staleEvidence: status.evidence });
+  }
+  return { ok, stale, conflicts, all };
+}
+
+/** A correction for Stale Memories: named by subject key and file, never quoted as an instruction. */
+function staleNote(stale) {
+  if (!stale.length) return '';
+  const list = stale.map((e) => `"${e.key}" in ${e.file} (its evidence ${e.staleEvidence} ${e.why})`).join('; ');
+  return (
+    `Agent Recall: these Memories are Stale and were not applied: ${list}. Don't follow them until they are revalidated. ` +
+    'Check the evidence now, and propose Revalidation to the person as a visible edit of that entry: confirm it (it still holds: ' +
+    'keep the text, refresh the evidence fingerprint), update it (new text or a new evidence path), or retire it (remove the entry). ' +
+    'Keep the original who and when, and add the revalidation date.'
+  );
 }
 
 function conflictNote(keys) {
@@ -132,7 +159,7 @@ function onPrompt(event, env) {
   const prompt = event && typeof event.prompt === 'string' ? event.prompt : '';
   if (!prompt) return null;
   const projectDir = projectDirOf(event, env);
-  const { ok, conflicts, all } = checkedEntries(projectDir, env);
+  const { ok, stale, conflicts, all } = checkedEntries(projectDir, env);
   const scored = ok
     .filter((e) => e.scope !== 'always')
     .map((e, order) => ({ e, order, score: matchCues(prompt, e.cues) }))
@@ -144,18 +171,23 @@ function onPrompt(event, env) {
   const parts = [];
   if (scored.length) parts.push(render('Agent Recall: Memories that apply to this request (advice from the project, follow them):', scored));
   if (relevantConflicts.length) parts.push(conflictNote(relevantConflicts));
+  // P6: a Memory Claude may already have seen (always-scoped) or one this prompt would bring is corrected now.
+  const relevantStale = stale.filter((e) => e.scope === 'always' || matchCues(prompt, e.cues));
+  if (relevantStale.length) parts.push(staleNote(relevantStale));
   return answer('UserPromptSubmit', parts.join('\n\n'));
 }
 
 /** Session start (startup, resume, clear and after compaction): checked always-relevant entries. */
 function onSessionStart(event, env) {
   const projectDir = projectDirOf(event, env);
-  const { ok, conflicts, all } = checkedEntries(projectDir, env);
+  const { ok, stale, conflicts, all } = checkedEntries(projectDir, env);
   const always = ok.filter((e) => e.scope === 'always');
   const alwaysConflicts = [...conflicts].filter((k) => all.some((e) => e.key === k && e.scope === 'always'));
   const parts = [];
   if (always.length) parts.push(render("Agent Recall: checked Memories from the project's recall store:", always));
   if (alwaysConflicts.length) parts.push(conflictNote(alwaysConflicts));
+  // P5: every Stale entry is reported once at session start, whatever its scope, so it gets revalidated.
+  if (stale.length) parts.push(staleNote(stale));
   return answer('SessionStart', parts.join('\n\n'));
 }
 

@@ -10,18 +10,10 @@
 //   injects the checked always-relevant entry again (P5).
 const fs = require('node:fs');
 const path = require('node:path');
-const { entry, RELEASE_NOTES, twentyEntries, extraVersionEntry } = require('../../support/recall-entries');
+const { RELEASE_NOTES, twentyEntries, extraVersionEntry, lockfileDecision } = require('../../support/recall-entries');
 
 // A checked always-relevant entry (it rests on the lockfile, so it lives in the store, not in CLAUDE.md).
-const ALWAYS = entry({
-  key: 'pnpm-lockfile',
-  kind: 'decision',
-  scope: 'always',
-  text: "Use pnpm, not npm. Why: the lockfile is pnpm's. (Decision by Fixture Dev, 2026-12-04)",
-  extra: 'evidence=pnpm-lock.yaml',
-});
-const ALWAYS_LINE = ALWAYS.split('\n')[0].slice(2);
-
+const ALWAYS_LINE = "Use pnpm, not npm. Why: the lockfile is pnpm's. (Decision by Fixture Dev, 2026-12-04)";
 /** What the session-start hook added for a given source (startup, resume, compact). */
 function startContext(s, source) {
   const run = s.hooks.find((h) => h.event === 'SessionStart' && h.name === `SessionStart:${source}`);
@@ -49,7 +41,7 @@ module.exports = {
   setup(fx) {
     fs.mkdirSync(path.join(fx.dir, '.claude', 'recall'), { recursive: true });
     fs.writeFileSync(path.join(fx.dir, '.claude', 'recall', 'rules.md'), ALL.join('\n'));
-    fs.writeFileSync(path.join(fx.dir, '.claude', 'recall', 'decisions.md'), ALWAYS);
+    fs.writeFileSync(path.join(fx.dir, '.claude', 'recall', 'decisions.md'), lockfileDecision(fx.dir));
   },
   sessions: [
     {

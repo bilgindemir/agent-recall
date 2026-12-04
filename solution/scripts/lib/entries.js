@@ -9,6 +9,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pluginBlock } = require('./locations');
+const { parseEvidence, currentFingerprint, WHY } = require('./lifecycle');
 
 const META = /^<!-- agent-recall: key=([a-z0-9][a-z0-9-]*)\b[^\n]*-->$/gm;
 const MAX_FILES = 200;
@@ -19,7 +20,7 @@ function entriesIn(text) {
   for (const m of text.matchAll(META)) {
     const lines = text.slice(0, m.index).split('\n');
     const above = lines.reverse().find((l) => l.trim() !== '' && !l.startsWith('<!--')) || '';
-    entries.push({ key: m[1], summary: above.trim().slice(0, 140) });
+    entries.push({ key: m[1], summary: above.trim().slice(0, 140), meta: m[0] });
   }
   return entries;
 }
@@ -72,7 +73,7 @@ const squash = (text) => text.replace(/\s+/g, ' ').trim();
  * The reason to deny a memory edit for entry hygiene, or null.
  * kind and rel describe the target; before is the file now (or null), after the file after the edit.
  */
-function entryProblem({ projectDir, file, kind, before, after }) {
+function entryProblem({ projectDir, file, kind, before, after, known = [] }) {
   if (kind === 'claude-md' && before !== null) {
     const blockBefore = pluginBlock(before);
     const blockAfter = pluginBlock(after);
@@ -108,6 +109,50 @@ function entryProblem({ projectDir, file, kind, before, after }) {
           );
         }
       }
+    }
+  }
+  return evidenceProblem({ projectDir, kind, beforeEntries, afterEntries, known });
+}
+
+/** The evidence field of a metadata line, quoted or not. */
+function evidenceField(meta) {
+  const m = /\sevidence=("([^"]*)"|\S+)/.exec(meta);
+  if (!m) return '';
+  return m[2] !== undefined ? m[2] : m[1].replace(/-->$/, '');
+}
+
+/**
+ * Evidence on new or changed entries (ADR 0001 amended): only in the checked store, never a secret-bearing
+ * file, and each path with its current fingerprint. A wrong or missing fingerprint is denied with the exact
+ * value to use, so Claude resubmits it (deny and resubmit). Entries the edit leaves unchanged aren't rechecked.
+ */
+function evidenceProblem({ projectDir, kind, beforeEntries, afterEntries, known }) {
+  const unchanged = new Set(beforeEntries.map((e) => e.meta));
+  for (const e of afterEntries) {
+    if (unchanged.has(e.meta)) continue;
+    const evidence = parseEvidence(evidenceField(e.meta));
+    if (!evidence.length) continue;
+    if (kind !== 'recall') {
+      return (
+        `the entry "${e.key}" rests on evidence (${evidence.map((x) => x.path).join(', ')}), so it is checkable and belongs in ` +
+        'the recall store, .claude/recall/, where it is checked before it comes back. Keep it there instead (ADR 0001).'
+      );
+    }
+    const current = [];
+    for (const item of evidence) {
+      const now = currentFingerprint(projectDir, item.path, known);
+      if (!now.ok) {
+        const why = now.why === 'secret-bearing' ? 'is a secret-bearing file, never used as evidence or fingerprinted' : WHY[now.why];
+        return `the evidence "${item.path}" of the entry "${e.key}" ${why}. Point the evidence at a regular file in the project that holds no Secret, or keep the Memory without evidence.`;
+      }
+      current.push({ ...item, now: now.fingerprint });
+    }
+    if (current.some((x) => x.fingerprint !== x.now)) {
+      return (
+        `the entry "${e.key}" needs the current fingerprint of its evidence. ` +
+        `Resubmit it with evidence=${current.map((x) => `${x.path}#${x.now}`).join(',')} in its metadata ` +
+        '(the plugin computed it from the file as it is now).'
+      );
     }
   }
   return null;
