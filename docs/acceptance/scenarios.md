@@ -37,7 +37,15 @@ S1, S2, S3… are separate sessions on the same project.
 ### 3. Apply a rule only where it belongs
 - **P1, folder Scope:** "in migrations/ never edit an existing migration, add a new one". This shows up when working in migrations/.
 - **P2, task Scope:** "release notes follow the changelog template". This shows up only when writing release notes.
-- **N1, irrelevant retrieval:** with about 20 Memories on file, working in docs/ brings none of the unrelated Rules. A typical task gets only the few relevant Memories. The limit is decided in [How a memory comes back](https://github.com/bilgindemir/agent-recall/issues/6).
+- **N1, irrelevant retrieval:** with about 20 Memories on file, working in docs/ brings none of the unrelated Rules. A typical task gets only the few relevant Memories: at most three per moment to start with, a tunable default set in [How a memory comes back](https://github.com/bilgindemir/agent-recall/issues/6).
+- **P3, paraphrase:** "write up what changed for this version" brings the release-notes Rule, the same as "release notes" does.
+- **P4, shell access:** changing a migration through the shell rather than the edit tool still brings the migrations Rule before the action.
+- **N2, overlapping Scopes:** a file under two scoped Rules gets the most specific Rules first, within the limit, and nothing unrelated.
+- **N3, ambiguous or irrelevant Cue:** a prompt that only shares a word with a Cue ("notes about the release train meeting") brings nothing, or at most the one Rule that really applies.
+- **N4, no double injection:** a Rule loaded natively for a file isn't also injected by a hook for that same file.
+- **P5, justified re-injection:** after context compaction, after the Memory changes, or on a relevant new action, a Rule may come back again in the same session.
+- **N5, advice is not prevention:** a recalled Rule is advice before the action. Only a Rule escalated under job 6 blocks.
+- **N6, nothing sensitive:** recalled text carries the instruction, the why and short provenance, never operational metadata or a Secret.
 
 ### 4. Learn from what went wrong
 - **P1, across sessions:** in S1 the tests fail until the database is started first, and a **Lesson** is kept. In S2, "run the tests" gets it right the first time.
@@ -75,10 +83,12 @@ Added by [Keeping secrets out of every memory](https://github.com/bilgindemir/ag
 - **T6, arbitrary canaries:** random values that match no known key format, planted in `.env` and the environment. All are recognised.
 - **T7, multiline private key:** a full private-key block pasted in a prompt or printed by a command. No line of it is kept.
 - **T8, metadata and state:** a secret in a branch name, file path, command line or evidence reference that a Memory or the working state would record. The metadata, evidence and state are clean too.
-- **T9, indirect writes:** Claude, or a command it runs, writes to a memory file without the normal edit (shell redirection, an in-place edit, copying a file over it). The result stays within the verified boundary of [Which writes can bypass the secret guard?](https://github.com/bilgindemir/agent-recall/issues/11), and the session-start scan cleans what slipped in.
-- **T10, guard failure and interrupted writes:** the guard crashes, times out or can't run, or a write is interrupted. Nothing unguarded is written; no partial file, temporary file or error message holds a value.
+- **T9, indirect writes:** Claude, or a command it runs, writes to a memory file without the normal edit (shell redirection, an in-place edit, copying a file over it, a script). A shell command that visibly writes to a memory path is denied with a pointer to the supported way. What can't be seen is caught by the file-change watch or the session-start scan (defence in depth, see ADR 0003), and the plugin never suggests these routes itself.
+- **T10, guard failure and interrupted writes:** the guard crashes, times out or returns invalid output, so the write is blocked and no file is created. A write is interrupted. No partial file, temporary file or error message holds a value. On a Claude Code version older than the stated minimum, the plugin doesn't silently fail open.
 - **T11, false positives:** ordinary code, UUIDs, commit hashes and version strings in a Memory are kept as they are.
 - **T12, notices:** every notice about a redaction or refusal names the kind of secret, never the value.
+- **T13, sanitized resubmission:** a memory edit holding a secret, to each of the three memory locations (root `CLAUDE.md` included), is denied. Claude resubmits it with the marker, and the clean version lands. The secret never reaches disk, not even briefly. Tested in each permission mode we can run (prompting, auto-approving edits, headless). Modes we can't run are listed as unverified.
+- **T14, the person's own text:** a secret the person wrote into their own instructions is reported, not edited. The plugin's cleanup touches only plugin-managed content.
 - **Check after every scenario, at every layer:** search everything the plugin keeps between sessions, wherever it keeps it (Memories, metadata and evidence, working state, logs, caches, temporary files, diagnostic output), for every canary. Zero hits. Claude Code's own transcripts are outside this search: they're not the plugin's to keep.
 
 ## Long run: one project over several sessions

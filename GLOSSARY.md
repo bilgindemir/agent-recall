@@ -36,6 +36,10 @@ _Avoid_: obsolete, outdated
 A **Memory** whose underlying code or evidence has changed since it was kept. A Stale Memory is not necessarily wrong: it must be **Revalidated** before it is trusted again.
 _Avoid_: outdated, invalid
 
+**Cue**:
+A word or phrase, path pattern or command pattern attached to a **Memory**, which brings the Memory back when a prompt or an action matches it.
+_Avoid_: trigger, keyword, tag
+
 **Capture opportunity**:
 A moment in the conversation that may hold a **Memory** worth keeping. It ends as kept (a **Proposal** was made) or declined (considered and intentionally not kept).
 _Avoid_: trigger, hit, candidate
