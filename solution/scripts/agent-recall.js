@@ -1,13 +1,26 @@
 #!/usr/bin/env node
 'use strict';
 // Agent Recall: the single hook entry point. Dispatches on the event's hook_event_name, or on a mode
-// argument for hooks with their own registration (`guard`: the secret guard, ADR 0003).
-// No dependencies beyond Node itself, no model or network calls.
+// argument for hooks with their own registration (`guard`: the secret guard; `shell`: the best-effort
+// shell check; ADR 0003). No dependencies beyond Node itself, no model or network calls.
 
 const fs = require('node:fs');
 
+// Defence in depth (ADR 0003): a failed sweep must not break the session, and its notice must not carry
+// an error message (which could name a path or hold text from a file).
+function defenceInDepth(run) {
+  return (event) => {
+    try {
+      return run(event, process.env);
+    } catch {
+      return { systemMessage: 'Agent Recall could not check its memory files for Secrets this time.' };
+    }
+  };
+}
+
 const handlers = {
-  SessionStart: () => null,
+  SessionStart: defenceInDepth((event, env) => require('./lib/sweep').onSessionStart(event, env)),
+  FileChanged: defenceInDepth((event, env) => require('./lib/sweep').onFileChanged(event, env)),
 };
 
 function readEvent() {
@@ -37,6 +50,19 @@ function main() {
       verdict = require('./lib/guard').guard(event, process.env);
     } catch {
       verdict = { deny: 'Agent Recall secret guard: the edit could not be checked, so it was blocked. Retry the edit.' };
+    }
+    if (verdict && verdict.deny) {
+      process.stderr.write(verdict.deny);
+      process.exitCode = 2;
+    }
+    return;
+  } else if (mode === 'shell') {
+    // Best effort and fail open: an error here must never stop every shell command.
+    let verdict = null;
+    try {
+      verdict = require('./lib/shell').checkShell(event, process.env);
+    } catch {
+      verdict = null;
     }
     if (verdict && verdict.deny) {
       process.stderr.write(verdict.deny);

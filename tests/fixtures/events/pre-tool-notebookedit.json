@@ -1,0 +1,17 @@
+{
+  "session_id": "{{SESSION_ID}}",
+  "transcript_path": "{{TRANSCRIPT_PATH}}",
+  "cwd": "{{PROJECT_DIR}}",
+  "prompt_id": "00000000-0000-4000-8000-000000000005",
+  "permission_mode": "acceptEdits",
+  "effort": { "level": "medium" },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "NotebookEdit",
+  "tool_input": {
+    "notebook_path": "{{PROJECT_DIR}}/analysis.ipynb",
+    "new_source": "print('hello')",
+    "edit_mode": "replace",
+    "cell_id": "cell-1"
+  },
+  "tool_use_id": "toolu_recorded_notebookedit"
+}

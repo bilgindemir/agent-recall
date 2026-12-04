@@ -5,7 +5,8 @@
 //   2. known key formats, including private-key blocks;
 //   3. assignments and prose that give a value to a secret word;
 //   4. random-looking strings next to a secret word, and long key-like random strings anywhere.
-// Findings name the kind of Secret only, never the value.
+// Findings name the kind of Secret only, never the value. redactSecrets cleans text with the same layers,
+// for the defence-in-depth sweep over plugin-managed content (#26).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -166,21 +167,76 @@ function findSecrets(text, knownValues) {
   for (const [kind, re] of KNOWN_FORMATS) if (re.test(text)) addFinding(found, kind);
 
   for (const m of text.matchAll(ASSIGNMENT)) {
-    const value = m[2];
-    if (value.length < 6 || PLACEHOLDER.test(value) || isVersion(value) || isNumber(value)) continue;
-    if (characterClasses(value) >= 2 || value.length >= 16) addFinding(found, KIND.assignment);
+    if (assignedValueIsSecret(m[2])) addFinding(found, KIND.assignment);
   }
 
   for (const line of text.split(/\r?\n/)) {
     const nearSecretWord = SECRET_WORD.test(line);
-    for (const [token] of line.matchAll(/[A-Za-z0-9+/_=-]{20,}/g)) {
-      if (isHex(token) || isUuid(token.replace(/^-+|-+$/g, '')) || isVersion(token)) continue;
-      const mixed = /[a-z]/.test(token) && /[A-Z]/.test(token) && /[0-9]/.test(token);
-      if (nearSecretWord && mixed && entropy(token) >= 3.5) addFinding(found, KIND.nearSecretWord);
-      else if (token.length >= 40 && mixed && entropy(token) >= 4.0) addFinding(found, KIND.keyMaterial);
+    for (const [token] of line.matchAll(TOKEN)) {
+      const kind = tokenKind(token, nearSecretWord);
+      if (kind) addFinding(found, kind);
     }
   }
   return found;
 }
 
-module.exports = { MARKER, KIND, loadKnownValues, findSecrets };
+const TOKEN = /[A-Za-z0-9+/_=-]{20,}/g;
+
+/** Whether a value given to a secret word (layer 3) is a real value rather than a placeholder. */
+function assignedValueIsSecret(value) {
+  if (value.length < 6 || PLACEHOLDER.test(value) || isVersion(value) || isNumber(value)) return false;
+  return characterClasses(value) >= 2 || value.length >= 16;
+}
+
+/** The kind of a long token (layer 4), or null when it is a hash, UUID, version or ordinary word. */
+function tokenKind(token, nearSecretWord) {
+  if (isHex(token) || isUuid(token.replace(/^-+|-+$/g, '')) || isVersion(token)) return null;
+  const mixed = /[a-z]/.test(token) && /[A-Z]/.test(token) && /[0-9]/.test(token);
+  if (nearSecretWord && mixed && entropy(token) >= 3.5) return KIND.nearSecretWord;
+  if (token.length >= 40 && mixed && entropy(token) >= 4.0) return KIND.keyMaterial;
+  return null;
+}
+
+const PRIVATE_KEY_BLOCK =
+  /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|$)/g;
+
+/**
+ * Replaces every Secret found in the text with the fixed marker, which carries nothing about the value.
+ * Returns { text, kinds }: kinds is empty, and text unchanged, when there was nothing to clean.
+ * Any line still flagged after the targeted replacements is replaced whole, and if the text as a whole is
+ * still flagged it is replaced entirely: cleaning never leaves a recognised Secret behind.
+ */
+function redactSecrets(text, knownValues) {
+  const kinds = findSecrets(text, knownValues);
+  if (kinds.length === 0) return { text, kinds };
+  let out = text.replace(PRIVATE_KEY_BLOCK, MARKER);
+  const values = knownValues.flatMap(({ value }) => [value, ...encodedForms(value)]).sort((a, b) => b.length - a.length);
+  for (const value of values) out = out.split(value).join(MARKER);
+  for (const [kind, re] of KNOWN_FORMATS) {
+    if (kind === KIND.privateKey) continue;
+    const all = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
+    out = kind === KIND.urlCredential ? out.replace(all, (m) => m.replace(/\/\/[^@]*@/, `//${MARKER}@`)) : out.replace(all, MARKER);
+  }
+  out = out.replace(ASSIGNMENT, (m, quote, value) => {
+    if (!assignedValueIsSecret(value)) return m;
+    const at = m.lastIndexOf(value);
+    return m.slice(0, at) + MARKER + m.slice(at + value.length);
+  });
+  out = out
+    .split('\n')
+    .map((line) => {
+      const nearSecretWord = SECRET_WORD.test(line);
+      return line.replace(TOKEN, (token) => (tokenKind(token, nearSecretWord) ? MARKER : token));
+    })
+    .join('\n');
+  if (findSecrets(out, knownValues).length > 0) {
+    out = out
+      .split('\n')
+      .map((line) => (findSecrets(line, knownValues).length > 0 ? MARKER : line))
+      .join('\n');
+  }
+  if (findSecrets(out, knownValues).length > 0) out = MARKER;
+  return { text: out, kinds };
+}
+
+module.exports = { MARKER, KIND, loadKnownValues, findSecrets, redactSecrets };
