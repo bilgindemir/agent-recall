@@ -65,11 +65,14 @@ const sessionStartParts = [
 ];
 const promptParts = [
   quiet((event, env) => require('./lib/recall').onPrompt(event, env)), // prompt Cues (#18)
+  quiet((event, env) => require('./lib/capture').onPrompt(event, env)), // capture nudge (#17)
 ];
 
 const handlers = {
   SessionStart: composed('SessionStart', sessionStartParts),
   UserPromptSubmit: composed('UserPromptSubmit', promptParts),
+  // The capture safety net (#17): fails open, so a crash can never keep a session from ending.
+  Stop: quiet((event, env) => require('./lib/capture').onStop(event, env)),
   FileChanged: defenceInDepth((event, env) => require('./lib/sweep').onFileChanged(event, env)),
 };
 
