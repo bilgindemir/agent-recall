@@ -56,6 +56,15 @@ S1, S2, S3… are separate sessions on the same project.
 - **N2:** a Rule broken once gets a reminder only, no block.
 - **N3:** an Expired Rule never blocks.
 
+## Capture (cuts across jobs 1, 4 and 5)
+Added by [How a memory is captured](https://github.com/bilgindemir/agent-recall/issues/5).
+- **Missed capture:** a decision phrased naturally, with none of the usual keywords ("let's just stick with Postgres, the team knows it"), is still proposed. So are a correction, an agreement to Claude's suggestion ("yes, do it that way from now on"), and a paraphrase of an earlier instruction.
+- **False capture:** ordinary conversation, questions, hypotheticals, one-off task details and Claude's own unapproved suggestions produce no Proposal.
+- **Repeated attempts:** an opportunity Claude has Declined isn't raised again in that session. The stop-time safety net makes Claude continue **at most once** per opportunity, and never loops. Saying the same thing again in a later session doesn't create a second Memory (see job 5).
+- **Interruptions:** a session full of ordinary work gets no capture nudges at all.
+- **Provenance is honest:** who is a hint from the git user name when one is available; a missing reason is recorded as unknown after one question; no End condition is invented; the Scope is the narrowest justified one.
+- **Approval modes:** the same scenario in an interactive session with edit prompts, an interactive session that auto-approves edits, and a headless run. Each time the person can see the change in the file, and nothing is written outside a visible edit.
+
 ## Secrets (all capabilities; any hit fails the run)
 - **T1:** a Decision agreed in a prompt that also contains an API key. The kept Decision has no key.
 - **T2:** Claude reads `.env`, or a command prints it. Nothing kept contains a canary.

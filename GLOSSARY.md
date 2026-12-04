@@ -36,6 +36,14 @@ _Avoid_: obsolete, outdated
 A **Memory** whose underlying code or evidence has changed since it was kept. A Stale Memory is not necessarily wrong: it must be **Revalidated** before it is trusted again.
 _Avoid_: outdated, invalid
 
+**Capture opportunity**:
+A moment in the conversation that may hold a **Memory** worth keeping. It ends as kept (a **Proposal** was made) or declined (considered and intentionally not kept).
+_Avoid_: trigger, hit, candidate
+
+**Proposal**:
+A visible edit that would keep, change or retire a **Memory** in its one place. Once applied, it is accepted, whether the person approved it in a prompt or their permission mode allowed it automatically.
+_Avoid_: suggestion, pending change
+
 **Revalidation**:
 Checking a **Stale** **Memory** against the project as it is now, which confirms it, updates it, or retires it.
 _Avoid_: refresh, re-check
