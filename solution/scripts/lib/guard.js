@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { memoryLocation, pluginBlock } = require('./locations');
 const { MARKER, loadKnownValues, findSecrets } = require('./secrets');
+const { entryProblem } = require('./entries');
 
 const PLACE = {
   'claude-md': "the plugin's block in CLAUDE.md",
@@ -17,8 +18,8 @@ const PLACE = {
 };
 
 /** A deny: the entry point exits 2 with this reason on stderr, so the exit code alone carries it. */
-function deny(reason) {
-  return { deny: `Agent Recall secret guard: ${reason}` };
+function deny(reason, who = 'Agent Recall secret guard') {
+  return { deny: `${who}: ${reason}` };
 }
 
 function denySecret(place, kinds) {
@@ -92,11 +93,15 @@ function guard(event, env) {
   }
   const after = resultingText(toolName, input, file);
   if (after === null) return deny(`the edit to ${place} could not be validated, so it was blocked. Retry the edit.`);
-  const before = toolName === 'Edit' || location.kind === 'claude-md' ? readCurrent(file) : null;
+  const before = readCurrent(file);
 
   const known = loadKnownValues(projectDir, env);
   const kinds = findSecrets(`${location.rel}\n${textToCheck(location.kind, before, after)}`, known);
-  return kinds.length ? denySecret(place, kinds) : null;
+  if (kinds.length) return denySecret(place, kinds);
+
+  // Entry hygiene: one entry per subject key, and the person's text outside the plugin block untouched.
+  const problem = entryProblem({ projectDir, file, kind: location.kind, before, after });
+  return problem ? deny(problem, 'Agent Recall') : null;
 }
 
 module.exports = { guard };

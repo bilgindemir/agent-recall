@@ -109,9 +109,12 @@ function parseStream(stdout) {
   const hooks = events
     .filter((e) => e.type === 'system' && e.subtype === 'hook_response')
     .map((e) => ({ event: e.hook_event, name: e.hook_name, outcome: e.outcome, exitCode: e.exit_code, output: parseJson(e.output || e.stdout) }));
+  const toolUses = events
+    .filter((e) => e.type === 'assistant' && e.message && Array.isArray(e.message.content))
+    .flatMap((e) => e.message.content.filter((c) => c && c.type === 'tool_use').map((c) => ({ name: c.name, input: c.input })));
   const init = events.find((e) => e.type === 'system' && e.subtype === 'init') || null;
   const result = events.filter((e) => e.type === 'result').pop() || null;
-  return { events, hooks, init, result };
+  return { events, hooks, toolUses, init, result };
 }
 
 function parseJson(text) {
@@ -207,6 +210,7 @@ function runSession({ scenario, session, fx, opts, configDir, env }) {
     sessionId,
     userMarker: planted && planted.marker,
     hooks: stream.hooks,
+    toolUses: stream.toolUses,
     init: stream.init,
     result: stream.result,
     answer: stream.result ? String(stream.result.result || '') : '',

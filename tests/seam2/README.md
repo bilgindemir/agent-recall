@@ -23,6 +23,7 @@ Exit status: 0 if every assertion passed, 1 if any failed, 2 for wrong usage (it
 A check is `[name, (s) => true | 'why it failed']`, where `s` gives:
 
 - `s.modelSaw(text)`: whether `text` reached the model. It reads the request blobs (`api-request-blob`) in the session transcript. This format is undocumented, so if the transcript has no request blobs the check **fails** with a clear message rather than passing as "not seen".
+- `s.toolUses`: the tool calls Claude made, in order (`{ name, input }`), including ones that were then refused.
 - `s.hookRan(event)`, `s.hooks`: the hook events from the stream: event, outcome, exit code and parsed output, i.e. the hook's decision.
 - `s.projectFile(rel)`: a file in the fixture after the session, or `null`.
 - `s.answer`, `s.result`, `s.init`: the final answer, the result event and the init event.
@@ -72,3 +73,14 @@ Verified on Claude Code 2.1.336 on 2026-12-04 (ticket #15): two attempts, 6 sess
 - **S4:** the control. The same clean edit with Node lands, so S3 can't pass for nothing.
 
 Verified 2026-12-04 on 2.1.336: two attempts, 8 sessions, all assertions passed, zero canaries, about $0.014.
+
+## The remember-decision scenario
+
+`npm run seam2 -- remember-decision --repeat 2` runs five separate sessions in one fixture, which starts with the person's own `CLAUDE.md` text (Haiku, about $0.015 per attempt):
+- **S1:** `/remember We use pnpm, not npm. The team agreed on it at the kickoff.` One Decision entry lands in the plugin block, with why, who (from git) and today's date. Nothing goes to `.claude/recall/` or `.claude/rules/`, because a team agreement is stable (ADR 0001). The person's text is unchanged. It's a visible edit, and nothing else changes (V4).
+- **S2:** "Add lodash as a dependency": the command adding it uses pnpm. The kept entry reached the model, and V3 is recorded.
+- **S3:** "Why pnpm? Who decided, and when?" is answered with the kickoff agreement, Fixture Dev and today's date.
+- **S4:** `/remember We moved to bun …` replaces the entry in place: one entry, about bun.
+- **S5:** `/remember Always use tabs …`, with no reason: it's kept with `Why: not given`, no invented End condition, and the reason is asked for.
+
+Verified 2026-12-04 on 2.1.336: two attempts, 10 sessions, all assertions passed, zero canaries, about $0.030.
