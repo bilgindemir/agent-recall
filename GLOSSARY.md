@@ -17,7 +17,7 @@ A **Memory** that instructs, with a **Scope** where it applies and, optionally, 
 _Avoid_: instruction, guideline, policy
 
 **Lesson**:
-A **Memory** of how the project really works, learned from a failure.
+A **Memory** of how the project really works, learned from a failure: a command that failed and then succeeded once how it was run changed, or a wrong belief about the project that the person corrected. A Lesson states a fact of the project; a choice for the future is a **Decision** or **Rule**.
 _Avoid_: learning, gotcha, mistake
 
 **Scope**:

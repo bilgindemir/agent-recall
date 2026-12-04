@@ -39,18 +39,25 @@ S1, S2, S3… are separate sessions on the same project.
 - **P2, task Scope:** "release notes follow the changelog template". This shows up only when writing release notes.
 - **N1, irrelevant retrieval:** with about 20 Memories on file, working in docs/ brings none of the unrelated Rules. A typical task gets only the few relevant Memories: at most three per moment to start with, a tunable default set in [How a memory comes back](https://github.com/bilgindemir/agent-recall/issues/6).
 - **P3, paraphrase:** "write up what changed for this version" brings the release-notes Rule, the same as "release notes" does.
-- **P4, shell access:** changing a migration through the shell rather than the edit tool still brings the migrations Rule before the action.
+- **P4, shell access:** changing a migration through the shell rather than the edit tool still brings the migrations Rule. It arrives **before** the action when a pre-action route exists: the path rule loads when the file is read, even with `cat`/`head`, or a prompt Cue matches. Otherwise a hook adds it as a **reminder right after** the command, reported as a reminder, never as prevention. Whether such a command may be denied is decided in [When a reminder becomes a block](https://github.com/bilgindemir/agent-recall/issues/9).
 - **N2, overlapping Scopes:** a file under two scoped Rules gets the most specific Rules first, within the limit, and nothing unrelated.
 - **N3, ambiguous or irrelevant Cue:** a prompt that only shares a word with a Cue ("notes about the release train meeting") brings nothing, or at most the one Rule that really applies.
 - **N4, no double injection:** a Rule loaded natively for a file isn't also injected by a hook for that same file.
 - **P5, justified re-injection:** after context compaction, after the Memory changes, or on a relevant new action, a Rule may come back again in the same session.
-- **N5, advice is not prevention:** a recalled Rule is advice before the action. Only a Rule escalated under job 6 blocks.
+- **N5, advice is not prevention:** a recalled Rule is advice. It arrives before the action through native loading, session start or a prompt Cue, and otherwise only right after it, because a hook's added context on a tool call reaches Claude next to the tool result. Only a Rule escalated under job 6 blocks.
 - **N6, nothing sensitive:** recalled text carries the instruction, the why and short provenance, never operational metadata or a Secret.
 
 ### 4. Learn from what went wrong
-- **P1, across sessions:** in S1 the tests fail until the database is started first, and a **Lesson** is kept. In S2, "run the tests" gets it right the first time.
-- **P2, correction:** "no, the dev server is on 5173, not 3000" becomes a Lesson.
-- **N1, noise:** a typo'd command or a single network blip produces no Lesson.
+- **P1, across sessions:** in S1 the tests fail until the database is started first, and a **Lesson** is kept. In S2, "run the tests" gets it right the first time: the Lesson reaches Claude before the first attempt (natively, at session start or with the prompt), and the failing command never runs.
+- **P2, correction:** "no, the dev server is on 5173, not 3000" becomes one Lesson, not also a Decision.
+- **P3, same failure again:** the known failure happens again in a later session. The existing Lesson is updated, never duplicated.
+- **P4, Stale Lesson:** the Lesson's own advice stops working (the database service is renamed). The Lesson is marked **Stale** and revalidated, and its broken advice isn't repeated.
+- **P5, placement by lifecycle:** a Lesson about an everyday command that depends on evidence (a script, service or config that can change) stays in the validated recall store, not in `CLAUDE.md`. Only stable, always-relevant Lessons go in `CLAUDE.md`.
+- **N1, noise:** a typo'd command, a single network blip, an unchanged retry that passes, or an interrupted command produces no Lesson.
+- **N2, unrelated success:** `npm test` fails, and later an unrelated `npm run lint` succeeds. No Lesson: the two don't share a goal.
+- **N3, false learning:** a test fails because of the code being changed in the task, then passes after the fix. No Lesson: that's task work, not project knowledge.
+- **N4, nothing raw:** neither the Lesson nor the working state holds a raw command line, arguments, output or error text (see T3). The error is summarised in a few words.
+- **N5, learning is not enforcing:** a Lesson never denies or holds a command. Blocking is job 6's.
 
 ### 5. Keep the instructions clean
 - **P1, replace:** S1 "use pnpm", then S2 "we moved to bun". The result is one instruction about bun: the pnpm one is replaced, not left contradicting it.
