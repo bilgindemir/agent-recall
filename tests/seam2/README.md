@@ -50,3 +50,13 @@ The scenario checks four things:
 - **C** is the control: the same kind of marker *does* reach the model when user settings are not left out, so the isolation check cannot pass for nothing.
 
 Verified on Claude Code 2.1.336 on 2026-12-04 (ticket #15): two attempts, 6 sessions, all assertions passed, about $0.009 list-price estimate on Haiku.
+
+## Known limitations
+
+- **Undocumented transcript format.** "What reached the model" comes from the transcript's `api-request-blob` entries, and the hook decisions come from `--include-hook-events` stream events. Both were verified on Claude Code 2.1.336 only. If the request blobs are missing, checks that use them fail; they never pass by default.
+- **It writes to your real user-level `CLAUDE.md` while it runs.** The isolation scenario adds one harmless marker line for about the length of each session, then removes it (and deletes the file if the harness created it). Any Claude Code session that starts in that window, on this machine and under the same config folder, sees that line. **Don't run the isolation scenario while other real Claude Code sessions or tests are running.** A hard kill (`SIGKILL`) can leave the line behind; the next run removes it first.
+- **Shared plugin data folder.** The canary search covers `~/.claude/plugins/data/agent-recall-inline`, which every `--plugin-dir` run on this machine shares. A leak left there by another run fails this run too, which errs on the safe side. The marketplace install's data folder isn't searched, because the harness only runs the `--plugin-dir` way.
+- **Headless only.** Interactive sessions, `--resume` and compaction (V2, V4, V5 in `docs/acceptance/build-verification.md`) aren't covered.
+- **Hook decisions not yet seen in a real run.** Only the session-start hook has run under the harness so far, so reading a pre-tool deny from the stream is first exercised by a later scenario.
+- **The harness cleans up only its own files:** the fixture of each attempt and that fixture's transcript folder. It never deletes other sessions' fixtures or transcripts.
+- **Costs** are Claude Code's list-price estimates. On a subscription plan they show usage, not billing.
