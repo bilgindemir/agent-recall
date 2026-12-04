@@ -150,6 +150,13 @@ test('the /remember skill exists and carries the shared capture instructions', (
   }
 });
 
+test('the skill tells Claude how to write Cues for recall-store entries, matching the metadata the recall reads', () => {
+  const text = fs.readFileSync(SKILL, 'utf8');
+  assert.match(text, /cues="[^"]+\|[^"]+"/, 'an example of several Cues in one quoted field, separated by |');
+  assert.match(text, /paraphrase/i, 'Cues cover the ways a person may ask');
+  assert.match(text, /single (common|generic) word/i, 'and avoid matching on one shared word');
+});
+
 test('the skill\'s placement guidance follows ADR 0001: evidence-dependent Memories go to the checked store', () => {
   const text = fs.readFileSync(SKILL, 'utf8');
   const stable = /\*\*Stable, whole-project\*\*[^\n]*/.exec(text);

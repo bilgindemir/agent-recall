@@ -113,4 +113,4 @@ function entryProblem({ projectDir, file, kind, before, after }) {
   return null;
 }
 
-module.exports = { entriesIn, entryProblem };
+module.exports = { entriesIn, entryProblem, otherMemoryFiles };

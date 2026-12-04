@@ -18,8 +18,58 @@ function defenceInDepth(run) {
   };
 }
 
+// Recall and other advisory parts fail open and silently: a failure adds nothing, and never breaks a prompt.
+function quiet(run) {
+  return (event) => {
+    try {
+      return run(event, process.env);
+    } catch {
+      return null;
+    }
+  };
+}
+
+/**
+ * Runs several parts for one event and merges their answers into one hook output: the parts' additional
+ * contexts are joined in list order, as are their messages for the person; other hookSpecificOutput fields
+ * (such as watchPaths) are kept. A part returns a normal hook output, or { context, systemMessage }, or null.
+ */
+function composed(eventName, parts) {
+  return (event) => {
+    const contexts = [];
+    const messages = [];
+    let extras = {};
+    for (const part of parts) {
+      const out = part(event);
+      if (!out) continue;
+      const specific = out.hookSpecificOutput || {};
+      const { additionalContext, hookEventName, ...rest } = specific;
+      if (additionalContext) contexts.push(additionalContext);
+      if (out.context) contexts.push(out.context);
+      if (out.systemMessage) messages.push(out.systemMessage);
+      extras = { ...extras, ...rest };
+    }
+    const specific = { ...extras, ...(contexts.length ? { additionalContext: contexts.join('\n\n') } : {}) };
+    if (!messages.length && !Object.keys(specific).length) return null;
+    return {
+      ...(messages.length ? { systemMessage: messages.join(' ') } : {}),
+      ...(Object.keys(specific).length ? { hookSpecificOutput: { hookEventName: eventName, ...specific } } : {}),
+    };
+  };
+}
+
+// The parts of each composed event, in order. Add a part here rather than a second hook registration.
+const sessionStartParts = [
+  defenceInDepth((event, env) => require('./lib/sweep').onSessionStart(event, env)), // the sweep first (#26)
+  quiet((event, env) => require('./lib/recall').onSessionStart(event, env)), // checked recall entries (#18)
+];
+const promptParts = [
+  quiet((event, env) => require('./lib/recall').onPrompt(event, env)), // prompt Cues (#18)
+];
+
 const handlers = {
-  SessionStart: defenceInDepth((event, env) => require('./lib/sweep').onSessionStart(event, env)),
+  SessionStart: composed('SessionStart', sessionStartParts),
+  UserPromptSubmit: composed('UserPromptSubmit', promptParts),
   FileChanged: defenceInDepth((event, env) => require('./lib/sweep').onFileChanged(event, env)),
 };
 
