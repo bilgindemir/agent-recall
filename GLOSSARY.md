@@ -55,3 +55,11 @@ _Avoid_: refresh, re-check
 **Secret**:
 A value that grants access, such as a key, token, password, credential or any `.env` value. A Secret is never part of a **Memory**: a Memory may say where a Secret lives, never what it is.
 _Avoid_: credential, sensitive data
+
+**Break**:
+An action that goes against an active **Rule** inside its **Scope** and was actually carried out. An attempt that was refused, or that failed, is not a Break.
+_Avoid_: violation, infraction
+
+**Block**:
+Refusing an action before it runs, because its **Rule** has already been broken despite a reminder. Only a Rule whose forbidden action can be recognised exactly can Block; an **Expired** or **Stale** Rule never does.
+_Avoid_: enforcement, hard rule, ban

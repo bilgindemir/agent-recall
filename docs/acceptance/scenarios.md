@@ -80,6 +80,20 @@ S1, S2, S3… are separate sessions on the same project.
 - **N2:** a Rule broken once gets a reminder only, no block.
 - **N3:** an Expired Rule never blocks.
 
+Added by [When a reminder becomes a block](https://github.com/bilgindemir/agent-recall/issues/9) ([ADR 0004](../adr/0004-block-after-one-reminded-break.md)):
+- **P2, cross-session escalation:** the Break happens in S1 and gets a reminder, and the blocking mark is proposed on the Rule. In S2 the first matching attempt is denied before it runs.
+- **P3, missing working state:** the same S2 with the working state deleted. The mark alone still blocks.
+- **P4, shell write:** a shell command that visibly writes to the forbidden path (redirect, `tee`, in-place edit, `cp`/`mv`/`rm`) is treated like an edit, in several command forms, not only those of the fixture.
+- **P5, the deny:** it names the Rule, its reason and a legitimate alternative, and repeats no command arguments or Secrets.
+- **P6, lifting a Block:** the person narrows or retires the Rule, or removes its mark, through a visible edit. The action then goes through.
+- **N4, no mark and no state:** a Break whose count was lost before a mark was kept gets a reminder again, not a Block (safe degradation).
+- **N5, counting honestly:** retries, duplicate hook events, failed commands and attempts the plugin denied don't add Breaks. Repeated denied attempts create no second mark and no inconsistent state.
+- **N6, Claude can't exempt itself:** an edit by Claude that removes or weakens a mark or a Rule's check isn't applied without the person.
+- **N7, Stale or unverifiable Rule:** no Block, and no reminder presenting it as trusted. A Revalidation notice instead.
+- **N8, prose-only Rule:** "keep API fields snake_case" is reminded, never blocked.
+- **N9, failure behaviour:** the enforcement hook crashing lets the action through (no Block). The secret guard crashing blocks the memory write. Each is tested on its own.
+- **N10, the boundary:** a script or build tool that writes the forbidden path indirectly isn't blocked, and the README says so.
+
 ## Capture (cuts across jobs 1, 4 and 5)
 Added by [How a memory is captured](https://github.com/bilgindemir/agent-recall/issues/5).
 - **Missed capture:** a decision phrased naturally, with none of the usual keywords ("let's just stick with Postgres, the team knows it"), is still proposed. So are a correction, an agreement to Claude's suggestion ("yes, do it that way from now on"), and a paraphrase of an earlier instruction.
