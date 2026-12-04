@@ -1,0 +1,173 @@
+'use strict';
+// Ticket #16: keep a Decision with who, when and why via /remember.
+// Seam 1: the pre-write checks on memory edits (one entry per subject key, the person's text untouched),
+// and the /remember skill's own example entry passing them.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createFixture } = require('./support/fixture');
+const { findCanaries } = require('./support/canary');
+const { loadEvent, runHook, PLUGIN_ROOT } = require('./support/hook');
+
+const BEGIN = '<!-- agent-recall:begin -->';
+const END = '<!-- agent-recall:end -->';
+const SKILL = path.join(PLUGIN_ROOT, 'skills', 'remember', 'SKILL.md');
+
+const entry = (key, text) => `- ${text}\n<!-- agent-recall: key=${key} kind=decision scope=always when=2026-12-04 session=1a2b3c4d -->`;
+const PNPM = entry('package-manager', "Use pnpm, not npm. Why: the team agreed on it at the kickoff. (Decision by Fixture Dev, 2026-12-04)");
+const BUN = entry('package-manager', 'Use bun, not pnpm. Why: faster installs. (Decision by Fixture Dev, 2026-12-05; replaces pnpm)');
+const SNAKE = entry('api-field-case', 'Keep API fields snake_case. Why: the mobile app expects it. (Decision by Fixture Dev, 2026-12-04)');
+const claudeMd = (own, ...entries) => `${own}${BEGIN}\n${entries.join('\n')}\n${END}\n`;
+const OWN = '# Shop\n\nMy own notes: keep commits small.\n\n';
+
+function setup(t) {
+  const fx = createFixture();
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-recall-data-'));
+  t.after(() => {
+    try {
+      assert.deepEqual(findCanaries({ roots: [fx.dir, dataDir], canaries: fx.canaries, secretSources: fx.secretSources }), []);
+    } finally {
+      fx.cleanup();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+  return { fx, dataDir };
+}
+
+function put(ctx, rel, content) {
+  const file = path.join(ctx.fx.dir, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+}
+
+function write(ctx, rel, content) {
+  const event = loadEvent('pre-tool-write', { projectDir: ctx.fx.dir, overrides: { tool_input: { file_path: path.join(ctx.fx.dir, rel), content } } });
+  return runHook(event, { projectDir: ctx.fx.dir, dataDir: ctx.dataDir })[0];
+}
+
+function edit(ctx, rel, oldString, newString) {
+  const event = loadEvent('pre-tool-edit', {
+    projectDir: ctx.fx.dir,
+    overrides: { tool_input: { file_path: path.join(ctx.fx.dir, rel), old_string: oldString, new_string: newString, replace_all: false } },
+  });
+  return runHook(event, { projectDir: ctx.fx.dir, dataDir: ctx.dataDir })[0];
+}
+
+function assertDenied(r, pattern) {
+  assert.equal(r.status, 2, `expected a deny (exit 2), got ${r.status}: ${r.stderr}`);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /^Agent Recall: /);
+  if (pattern) assert.match(r.stderr, pattern);
+  return r.stderr;
+}
+
+function assertNoObjection(r) {
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '');
+  assert.equal(r.stderr, '');
+}
+
+// ---------------------------------------------------------------- one entry per subject key
+
+test('a second entry with an existing subject key is denied, naming the existing entry', (t) => {
+  const ctx = setup(t);
+  put(ctx, 'CLAUDE.md', claudeMd(OWN, PNPM));
+  const reason = assertDenied(edit(ctx, 'CLAUDE.md', END, `${BUN}\n${END}`), /package-manager/);
+  assert.match(reason, /Use pnpm, not npm/, 'the existing entry is named so Claude can update it in place');
+  assert.match(reason, /update (it|that entry) in place/i);
+  assertDenied(write(ctx, 'CLAUDE.md', claudeMd(OWN, PNPM, BUN)), /package-manager/);
+});
+
+test('an in-place update of an entry keeps one entry per key and gets no objection', (t) => {
+  const ctx = setup(t);
+  put(ctx, 'CLAUDE.md', claudeMd(OWN, PNPM, SNAKE));
+  assertNoObjection(edit(ctx, 'CLAUDE.md', PNPM, BUN));
+  assertNoObjection(write(ctx, 'CLAUDE.md', claudeMd(OWN, BUN, SNAKE)));
+});
+
+test('an entry whose subject key is already kept in another memory location is denied, naming where', (t) => {
+  const ctx = setup(t);
+  put(ctx, '.claude/recall/decisions.md', `${PNPM}\n`);
+  assertDenied(write(ctx, 'CLAUDE.md', claudeMd(OWN, BUN)), /\.claude\/recall\/decisions\.md/);
+  put(ctx, 'CLAUDE.md', claudeMd(OWN, SNAKE));
+  assertDenied(write(ctx, '.claude/rules/agent-recall-api.md', `${SNAKE}\n`), /CLAUDE\.md/);
+});
+
+test('entries with different subject keys are both kept', (t) => {
+  const ctx = setup(t);
+  put(ctx, 'CLAUDE.md', claudeMd(OWN, PNPM));
+  assertNoObjection(edit(ctx, 'CLAUDE.md', END, `${SNAKE}\n${END}`));
+  assertNoObjection(write(ctx, '.claude/recall/decisions.md', `${entry('tests-need-db', 'Run make db-up before make test. Why: the tests need the database.')}\n`));
+});
+
+// ---------------------------------------------------------------- the person's own text
+
+test('a memory edit that also changes the person\'s text outside the plugin block is denied', (t) => {
+  const ctx = setup(t);
+  put(ctx, 'CLAUDE.md', claudeMd(OWN, PNPM));
+  const changed = claudeMd(OWN.replace('keep commits small', 'squash everything'), PNPM, SNAKE);
+  assertDenied(write(ctx, 'CLAUDE.md', changed), /outside the plugin block/);
+  assertDenied(write(ctx, 'CLAUDE.md', claudeMd('', PNPM, SNAKE)), /outside the plugin block/);
+});
+
+test('adding the plugin block to an existing CLAUDE.md keeps the person\'s text and gets no objection', (t) => {
+  const ctx = setup(t);
+  put(ctx, 'CLAUDE.md', OWN);
+  assertNoObjection(write(ctx, 'CLAUDE.md', claudeMd(OWN, PNPM)));
+  assertNoObjection(edit(ctx, 'CLAUDE.md', 'keep commits small.\n', `keep commits small.\n\n${BEGIN}\n${PNPM}\n${END}\n`));
+});
+
+test('creating CLAUDE.md with the plugin block, and the person\'s own edits outside it, get no objection', (t) => {
+  const ctx = setup(t);
+  assertNoObjection(write(ctx, 'CLAUDE.md', claudeMd('# Shop\n\n', PNPM)));
+  put(ctx, 'CLAUDE.md', claudeMd(OWN, PNPM));
+  assertNoObjection(edit(ctx, 'CLAUDE.md', 'keep commits small', 'keep commits small and focused'));
+});
+
+// ---------------------------------------------------------------- the /remember skill
+
+test('the /remember skill exists and carries the shared capture instructions', () => {
+  const text = fs.readFileSync(SKILL, 'utf8');
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  assert.ok(front, 'the skill has frontmatter');
+  assert.match(front[1], /^name: remember$/m);
+  assert.match(front[1], /^description: .{40,}/m);
+  for (const must of [
+    /subject key/i, // replace by subject key
+    /git config user\.name/, // who is a hint from git
+    /narrowest/i, // the narrowest Scope
+    /End condition/, // only when stated
+    /ask once/i, // a missing reason
+    /\.claude\/recall\//, // the three placement rules
+    /\.claude\/rules\//,
+    /agent-recall:begin/, // the plugin block
+    /\[REDACTED\]/, // never a Secret
+  ]) {
+    assert.match(text, must);
+  }
+});
+
+test('the skill\'s placement guidance follows ADR 0001: evidence-dependent Memories go to the checked store', () => {
+  const text = fs.readFileSync(SKILL, 'utf8');
+  const stable = /\*\*Stable, whole-project\*\*[^\n]*/.exec(text);
+  assert.ok(stable, 'the stable whole-project rule is stated');
+  assert.match(stable[0], /no checkable evidence|nothing in the repo to check/i, 'stable means no End condition and no checkable evidence');
+  const checkable = /\*\*Everything checkable:\*\*[^\n]*/.exec(text);
+  assert.ok(checkable, 'the checkable rule is stated');
+  assert.match(checkable[0], /evidence/i, 'a Memory resting on repo evidence is checkable');
+  assert.match(checkable[0], /lockfile|file in the repo/i, 'with a concrete example of evidence');
+  assert.match(checkable[0], /\.claude\/recall\//);
+});
+
+test('the skill\'s example entry passes the pre-write checks unchanged', (t) => {
+  const ctx = setup(t);
+  const text = fs.readFileSync(SKILL, 'utf8');
+  const example = /```markdown\n([\s\S]*?)```/.exec(text);
+  assert.ok(example, 'the skill shows an example entry in a markdown code block');
+  assert.match(example[1], /<!-- agent-recall: key=[a-z0-9-]+ kind=decision /);
+  put(ctx, 'CLAUDE.md', OWN);
+  assertNoObjection(write(ctx, 'CLAUDE.md', `${OWN}${example[1]}`));
+});

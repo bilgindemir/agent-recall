@@ -130,6 +130,21 @@ test('a session prompt and args can be built from the fixture, and a session can
   endWithCanarySearch(t, f);
 });
 
+test('the tool calls Claude made are available to checks, in order', () => {
+  const { parseStream } = require('./seam2/harness');
+  const lines = [
+    'Trying your plugin on /x',
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'ok' }, { type: 'tool_use', name: 'Bash', input: { command: 'pnpm add lodash' } }] } }),
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: 'done' }] } }),
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: '/x/CLAUDE.md' } }] } }),
+  ];
+  const stream = parseStream(lines.join('\n'));
+  assert.deepEqual(stream.toolUses, [
+    { name: 'Bash', input: { command: 'pnpm add lodash' } },
+    { name: 'Edit', input: { file_path: '/x/CLAUDE.md' } },
+  ]);
+});
+
 test('the built-in checks: a session must finish without error, and the plugin must be loaded', (t) => {
   const f = fakeEnv(t);
   const report = run({ name: 'error', sessions: [{ label: 'S1', prompt: 'FAIL-RESULT' }, { label: 'S2', prompt: 'fine' }] }, f);

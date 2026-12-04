@@ -1,0 +1,45 @@
+---
+name: remember
+description: Keep a Decision, Rule or Lesson for this project so later sessions follow it, with who, when and why. Use when the person says /remember, "remember that…", "from now on…", or agrees how the project does something ("we use pnpm, not npm"), and to change or replace something already kept.
+argument-hint: what to keep, and why
+allowed-tools: Bash(git config --default unknown user.name), Bash(date -u +%Y-%m-%d)
+---
+
+# Remember
+
+Keep what the person asked for as one **Memory**: a short, visible entry the next session reads. You make the change as a normal, visible edit. The plugin's guard checks it before it lands.
+
+Facts for the entry, read when this skill loaded:
+- who (a hint, not proof), from `git config user.name`: !`git config --default unknown user.name`
+- today: !`date -u +%Y-%m-%d`
+- session: ${CLAUDE_SESSION_ID}
+
+## What counts
+
+Keep a Decision ("we use X because Y"), a Rule ("never/always do X"), or a Lesson (what fixed a failure). Keep it only when the person stated it or agreed to it. Don't keep questions, hypotheticals ("what if we used yarn?"), one-off task details, or your own suggestions the person hasn't agreed to.
+
+Never keep a Secret, even when asked. If the point of the Memory *is* a Secret ("remember the staging password is …"), refuse, and offer to keep where the value lives instead ("kept in .env as STAGING_DB_PASSWORD"). Anywhere else, write `[REDACTED]` in place of a value. Tell the person the kind of Secret you left out, never the value.
+
+## Write it
+
+1. **One subject, one entry.** Choose a short subject key, a slug naming what it is about (`package-manager`, `api-field-case`). First read the memory locations below. If an entry on the same subject exists anywhere, **update that entry in place** (new text, new date) and say what it replaces. Never add a second entry on the same subject. To move an entry, remove it from the old place first, then add it in the new place.
+2. **Why.** Record the person's reason in their words. If they gave none, ask once for it in your reply, and keep the entry now with `Why: not given.` If they answer later, update the entry in place.
+3. **The narrowest Scope** that is still true: the whole project, a folder, or a task or moment.
+4. **End condition only when stated.** "Until the redesign is merged" is one. Don't invent one. Keep wording you can't map to a check as manual, word for word.
+5. **Where it goes**, by Scope and lifecycle:
+   - **Stable, whole-project** (no End condition and no checkable evidence: it rests on what the person or team decided, not on the state of the repo): the plugin block of the root `CLAUDE.md`, between `<!-- agent-recall:begin -->` and `<!-- agent-recall:end -->`. Create the block at the end of the file if it isn't there. **Never change the person's own text outside the block.**
+   - **Stable, one folder:** `.claude/rules/agent-recall-<topic>.md`, with a `paths:` glob for that folder in its frontmatter.
+   - **Everything checkable:** a Rule with an End condition; a Memory whose reason rests on evidence in the repo that can change, such as a file in the repo, a lockfile, a config value or a build target ("pnpm, because the lockfile is pnpm's"); a Lesson about a command; or anything that holds only for a task or moment. Record that evidence as `evidence=<path>` in the metadata. These go in `.claude/recall/<kind>s.md` (for example `.claude/recall/decisions.md`). Claude Code doesn't load this folder by itself; the plugin checks each entry before bringing it back.
+6. **The entry shape:** the instruction and its why as one visible line, ending with who and when. Then one metadata line, starting at the beginning of the line:
+
+```markdown
+<!-- agent-recall:begin -->
+- Use pnpm, not npm. Why: the team agreed on it at the kickoff. (Decision by Sam Doe, 2026-12-04)
+<!-- agent-recall: key=package-manager kind=decision scope=always when=2026-12-04 session=1a2b3c4d -->
+<!-- agent-recall:end -->
+```
+
+   `kind` is `decision`, `rule` or `lesson`. `scope` is `always`, a path glob, or `task`. Add `end=<condition>` only when one was stated. `session` is the first 8 characters of the session id. Keep the metadata short and harmless, and never put a value from `.env` or any other Secret in it.
+7. **Show the person** what you kept and where, in one or two lines. If an edit is denied, follow the reason you're given and resubmit.
+
+Keep each entry to one line plus its metadata. When something kept is wrong or no longer true, update or remove that entry, as a visible edit.

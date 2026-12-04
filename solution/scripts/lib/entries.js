@@ -1,0 +1,116 @@
+'use strict';
+// Memory entries and the pre-write checks that keep them clean (ADR 0001, spec "Memory entry shape"):
+// one entry per subject key across every memory location, and a memory edit to the root CLAUDE.md changes
+// only the plugin block, never the person's own text.
+//
+// An entry is visible Markdown (the instruction, its why and short provenance) followed by one metadata
+// line, a block-level HTML comment:  <!-- agent-recall: key=<slug> kind=<kind> ... -->
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { pluginBlock } = require('./locations');
+
+const META = /^<!-- agent-recall: key=([a-z0-9][a-z0-9-]*)\b[^\n]*-->$/gm;
+const MAX_FILES = 200;
+
+/** The entries in a text: [{ key, summary }], where summary is the visible line just above the metadata. */
+function entriesIn(text) {
+  const entries = [];
+  for (const m of text.matchAll(META)) {
+    const lines = text.slice(0, m.index).split('\n');
+    const above = lines.reverse().find((l) => l.trim() !== '' && !l.startsWith('<!--')) || '';
+    entries.push({ key: m[1], summary: above.trim().slice(0, 140) });
+  }
+  return entries;
+}
+
+/** The text of a memory file the plugin is answerable for: the plugin block for CLAUDE.md, else the file. */
+function managedText(kind, text) {
+  return kind === 'claude-md' ? pluginBlock(text) : text;
+}
+
+function readText(file) {
+  try {
+    const stat = fs.lstatSync(file);
+    return stat.isFile() ? fs.readFileSync(file, 'utf8') : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Every memory file in the project other than `exclude`: [{ rel, kind, text }]. */
+function otherMemoryFiles(projectDir, exclude) {
+  const found = [];
+  const add = (rel, kind) => {
+    const file = path.join(projectDir, rel);
+    if (path.resolve(file) === path.resolve(exclude) || found.length >= MAX_FILES) return;
+    const text = readText(file);
+    if (text !== null) found.push({ rel, kind, text: managedText(kind, text) });
+  };
+  add('CLAUDE.md', 'claude-md');
+  const list = (dir) => {
+    try {
+      return fs.readdirSync(path.join(projectDir, dir), { withFileTypes: true });
+    } catch {
+      return [];
+    }
+  };
+  for (const d of list('.claude/rules')) if (d.isFile() && /^agent-recall[^/]*\.md$/.test(d.name)) add(`.claude/rules/${d.name}`, 'rules');
+  const walk = (dir, depth) => {
+    for (const d of list(dir)) {
+      if (d.isDirectory() && depth < 3) walk(`${dir}/${d.name}`, depth + 1);
+      else if (d.isFile() && d.name.endsWith('.md')) add(`${dir}/${d.name}`, 'recall');
+    }
+  };
+  walk('.claude/recall', 0);
+  return found;
+}
+
+const squash = (text) => text.replace(/\s+/g, ' ').trim();
+
+/**
+ * The reason to deny a memory edit for entry hygiene, or null.
+ * kind and rel describe the target; before is the file now (or null), after the file after the edit.
+ */
+function entryProblem({ projectDir, file, kind, before, after }) {
+  if (kind === 'claude-md' && before !== null) {
+    const blockBefore = pluginBlock(before);
+    const blockAfter = pluginBlock(after);
+    const outsideBefore = squash(blockBefore ? before.replace(blockBefore, '') : before);
+    const outsideAfter = squash(blockAfter ? after.replace(blockAfter, '') : after);
+    if (blockBefore !== blockAfter && outsideBefore !== outsideAfter) {
+      return (
+        'this memory edit also changes text outside the plugin block of CLAUDE.md, and that text is the person\'s own. ' +
+        'Change only what is between <!-- agent-recall:begin --> and <!-- agent-recall:end -->, and keep the rest exactly as it is.'
+      );
+    }
+  }
+
+  const beforeEntries = before === null ? [] : entriesIn(managedText(kind, before));
+  const afterEntries = entriesIn(managedText(kind, after));
+  const count = (list, key) => list.filter((e) => e.key === key).length;
+  for (const key of new Set(afterEntries.map((e) => e.key))) {
+    const n = count(afterEntries, key);
+    if (n > 1 && n > count(beforeEntries, key)) {
+      const existing = beforeEntries.find((e) => e.key === key) || afterEntries.find((e) => e.key === key);
+      return (
+        `there is already an entry with the subject key "${key}" here: "${existing.summary}". ` +
+        'Update that entry in place (replace its text and metadata) instead of adding a second one.'
+      );
+    }
+    if (count(beforeEntries, key) === 0) {
+      for (const other of otherMemoryFiles(projectDir, file)) {
+        const hit = entriesIn(other.text).find((e) => e.key === key);
+        if (hit) {
+          return (
+            `the subject key "${key}" is already kept in ${other.rel}: "${hit.summary}". ` +
+            'Update that entry in place instead. To move it, remove it there first, then add it here.'
+          );
+        }
+      }
+    }
+  }
+  return null;
+}
+
+module.exports = { entriesIn, entryProblem };
