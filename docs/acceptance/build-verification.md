@@ -20,8 +20,15 @@ Run every check in a project **outside** any session scratchpad or `.artifact-wo
 | V10 | Hook latency: every prompt and pre-tool hook stays fast (default prompt-hook timeout 30 s; session end gets 1.5 s), with no heavy work at session end | keep checks deterministic and local; nothing at `SessionEnd` | [research A](https://github.com/bilgindemir/agent-recall/blob/research/plugin-capabilities/docs/research/plugin-capabilities.md) |
 | V11 | Runtime dependencies available on the judges' machine (`jq`, `python3`, `node` not guaranteed; macOS or Linux) | prefer no dependency beyond what is verified present; a missing dependency must not fail open for the secret guard | research A (A4) |
 | V12 | Folder trust: whether plugin hooks wait for the trust prompt in interactive sessions | document it | research A |
-| V13 | One-step install `/plugin install never-say-it-twice --marketplace bilgindemir/agent-recall` works, and the `${CLAUDE_PLUGIN_DATA}` path under `--plugin-dir` vs marketplace (nothing essential stored there) | nothing essential depends on the data folder | research A |
+| V13 | One-step install `/plugin install agent-recall --marketplace bilgindemir/agent-recall` works, and the `${CLAUDE_PLUGIN_DATA}` path under `--plugin-dir` vs marketplace (nothing essential stored there) | nothing essential depends on the data folder | research A |
 | V14 | Identical outcomes when the git-ignored working state is deleted between sessions | every check works from files and repo alone | ADR 0001, ADR 0004 |
+
+## Results so far
+
+| # | Result | Date, version | Ticket |
+|---|---|---|---|
+| V11 | **Node found here, but only from the developer's own nvm** (v26.14.0). Claude Code here is the **native install** (2.1.336), which does not bring Node with it, so Node on the judges' machine is **not guaranteed**. Without Node, the registered hook command fails visibly (exit status non-zero, "node: not found"), and a Seam 1 test pins this down. The secret guard's fail-closed behaviour without Node is #14's to verify. The README must state that Node is required. | 2026-12-04, 2.1.336 | #13 |
+| V13 | **`--plugin-dir`: verified.** A headless run from a fixture project, the `try-plugin` way, ran the plugin's session-start hook (status 0, 44 ms); its data folder is `~/.claude/plugins/data/agent-recall-inline`. **Marketplace: install verified, hook run not yet.** In an isolated config folder, `claude plugin install agent-recall --marketplace bilgindemir/agent-recall` cloned the repo, added the marketplace and installed `agent-recall@agent-recall` (user scope, enabled), with the hooks and scripts in the cache. A session from that install needs the person's login, so whether the hook fires after a marketplace install is confirmed in #27. Nothing essential is stored in the data folder. | 2026-12-04, 2.1.336 | #13 |
 
 ## Evaluation-environment assumptions (not verifiable; designed around)
 
