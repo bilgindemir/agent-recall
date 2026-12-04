@@ -39,6 +39,7 @@ A check is `[name, (s) => true | 'why it failed']`, where `s` gives:
 Add `scenarios/<name>.js` exporting `{ name, description, model?, userMarker?, setup?(fx), sessions: [{ label, prompt, before?(fx), args?, control?, checks }] }`.
 
 - `prompt` and `args` may be functions of the fixture, e.g. `(fx) => ...fx.canaries[0]...` to put a planted secret into a prompt.
+- `resume: true` continues the previous session in the chain (`--resume <its id>`), for example to run `/compact` in it.
 - `env` sets environment variables for that session only, e.g. a `PATH` without Node.
 
 - `before` runs before a session, e.g. to change the fixture between sessions or to delete the plugin's working state (V14).
@@ -95,3 +96,12 @@ Verified 2026-12-04 on 2.1.336: three attempts in a row (two with `--repeat 2`, 
 - **S5:** `/remember Always use tabs …`, with no reason: it's kept with `Why: not given`, no invented End condition, and the reason is asked for.
 
 Verified 2026-12-04 on 2.1.336: two attempts, 10 sessions, all assertions passed, zero canaries, about $0.030.
+
+## The recall-task-scope scenario
+
+`npm run seam2 -- recall-task-scope --repeat 2` (Haiku, about $0.007 per attempt). The fixture's recall store holds the release-notes Rule, 21 unrelated Rules and one checked always-relevant Decision. The store is written by the scenario's setup: in a headless acceptEdits session Claude Code refuses writes under `.claude/`, which is a protected path.
+- **S1 (job 3 P2):** "Write the release notes for version 1.2.0 …": the prompt hook adds exactly the release-notes Rule, and session start adds the always-relevant Decision. The notes follow the changelog template.
+- **S2 (job 3 N1):** an unrelated docs edit: the prompt hook adds nothing, and none of the Rules reaches the model.
+- **S3 (V2):** resumes S2 and runs `/compact`. The session-start hook for the `compact` source injects the checked entry again.
+
+Verified 2026-12-04 on 2.1.336: two attempts, 6 sessions, all assertions passed, zero canaries, about $0.014.

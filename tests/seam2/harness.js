@@ -174,8 +174,10 @@ function runCheck(name, fn, ctx) {
 }
 
 /** Runs one session of an attempt and returns { label, sessionId, usage, checks }. */
-function runSession({ scenario, session, fx, opts, configDir, env }) {
-  const sessionId = crypto.randomUUID();
+function runSession({ scenario, session, fx, opts, configDir, env, previous }) {
+  // resume: true continues the previous session in the chain (e.g. to run /compact in it).
+  if (session.resume && !previous) throw new Error(`${session.label}: resume needs an earlier session`);
+  const sessionId = session.resume ? previous.sessionId : crypto.randomUUID();
   const model = opts.model || session.model || scenario.model;
   // A control session deliberately runs claude directly with its default setting sources (user included),
   // to show that a check like "the user-level marker did not reach the model" can fail at all.
@@ -185,7 +187,7 @@ function runSession({ scenario, session, fx, opts, configDir, env }) {
   const args = [
     ...(session.control ? ['--plugin-dir', PLUGIN_DIR] : [fx.dir]),
     '-p', prompt,
-    '--session-id', sessionId,
+    ...(session.resume ? ['--resume', sessionId] : ['--session-id', sessionId]),
     '--output-format', 'stream-json',
     '--verbose',
     '--include-hook-events',
@@ -271,7 +273,7 @@ function runScenario(scenario, opts = {}) {
       for (const session of scenario.sessions) {
         if (session.before) session.before(fx);
         log(`  attempt ${attempt}/${repeat}, ${session.label}: running`);
-        sessions.push(runSession({ scenario, session, fx, opts, configDir, env }));
+        sessions.push(runSession({ scenario, session, fx, opts, configDir, env, previous: sessions[sessions.length - 1] }));
       }
     } finally {
       if (!opts.keep) {

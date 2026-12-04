@@ -145,6 +145,26 @@ test('the tool calls Claude made are available to checks, in order', () => {
   ]);
 });
 
+test('a session with resume: true continues the previous session instead of starting a new one', (t) => {
+  const f = fakeEnv(t);
+  const scenario = {
+    name: 'resume',
+    sessions: [
+      { label: 'S1', prompt: 'first SAY:alpha', checks: [] },
+      { label: 'S2', prompt: '/compact', resume: true, checks: [] },
+    ],
+  };
+  const report = run(scenario, f);
+  assert.equal(report.pass, true, formatReport(report));
+  const [one, two] = f.calls();
+  const arg = (call, name) => (call.argv.includes(name) ? call.argv[call.argv.indexOf(name) + 1] : undefined);
+  assert.match(arg(one, '--session-id'), /^[0-9a-f-]{36}$/);
+  assert.equal(arg(two, '--resume'), arg(one, '--session-id'));
+  assert.equal(arg(two, '--session-id'), undefined, 'a resumed session gets no new id');
+  assert.equal(report.attempts[0].sessions[1].sessionId, arg(one, '--session-id'));
+  endWithCanarySearch(t, f);
+});
+
 test('the built-in checks: a session must finish without error, and the plugin must be loaded', (t) => {
   const f = fakeEnv(t);
   const report = run({ name: 'error', sessions: [{ label: 'S1', prompt: 'FAIL-RESULT' }, { label: 'S2', prompt: 'fine' }] }, f);
