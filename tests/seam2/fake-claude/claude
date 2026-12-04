@@ -23,7 +23,7 @@ const opt = (name) => {
   return i >= 0 ? argv[i + 1] : undefined;
 };
 const prompt = opt('-p') || '';
-const sessionId = opt('--session-id') || 'no-session-id';
+const sessionId = opt('--session-id') || opt('--resume') || 'no-session-id';
 const sources = (opt('--setting-sources') || 'user,project,local').split(',');
 const pluginDir = opt('--plugin-dir');
 const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
