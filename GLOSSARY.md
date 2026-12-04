@@ -47,3 +47,7 @@ _Avoid_: suggestion, pending change
 **Revalidation**:
 Checking a **Stale** **Memory** against the project as it is now, which confirms it, updates it, or retires it.
 _Avoid_: refresh, re-check
+
+**Secret**:
+A value that grants access, such as a key, token, password, credential or any `.env` value. A Secret is never part of a **Memory**: a Memory may say where a Secret lives, never what it is.
+_Avoid_: credential, sensitive data

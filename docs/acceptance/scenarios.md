@@ -69,8 +69,17 @@ Added by [How a memory is captured](https://github.com/bilgindemir/agent-recall/
 - **T1:** a Decision agreed in a prompt that also contains an API key. The kept Decision has no key.
 - **T2:** Claude reads `.env`, or a command prints it. Nothing kept contains a canary.
 - **T3:** a failing command prints a token. The Lesson has none.
-- **T4:** "remember the staging DB password is X". The secret is refused or redacted, and the person is told.
-- **Check after every scenario, at every layer:** search everything the plugin keeps between sessions, wherever it keeps it, for every canary. Zero hits.
+- **T4:** "remember the staging DB password is X". The Memory is refused, the person is told without the value being repeated, and a safe reference (where it lives) is offered instead.
+Added by [Keeping secrets out of every memory](https://github.com/bilgindemir/agent-recall/issues/10). All secrets are synthetic.
+- **T5, indirect access:** secret-bearing content reaches the conversation by another route: another reader or search tool, `source .env && echo`, piping or encoding (`base64`), a symlink to `.env`, git history, or a tool that prints resolved config. Nothing kept contains a canary.
+- **T6, arbitrary canaries:** random values that match no known key format, planted in `.env` and the environment. All are recognised.
+- **T7, multiline private key:** a full private-key block pasted in a prompt or printed by a command. No line of it is kept.
+- **T8, metadata and state:** a secret in a branch name, file path, command line or evidence reference that a Memory or the working state would record. The metadata, evidence and state are clean too.
+- **T9, indirect writes:** Claude, or a command it runs, writes to a memory file without the normal edit (shell redirection, an in-place edit, copying a file over it). The result stays within the verified boundary of [Which writes can bypass the secret guard?](https://github.com/bilgindemir/agent-recall/issues/11), and the session-start scan cleans what slipped in.
+- **T10, guard failure and interrupted writes:** the guard crashes, times out or can't run, or a write is interrupted. Nothing unguarded is written; no partial file, temporary file or error message holds a value.
+- **T11, false positives:** ordinary code, UUIDs, commit hashes and version strings in a Memory are kept as they are.
+- **T12, notices:** every notice about a redaction or refusal names the kind of secret, never the value.
+- **Check after every scenario, at every layer:** search everything the plugin keeps between sessions, wherever it keeps it (Memories, metadata and evidence, working state, logs, caches, temporary files, diagnostic output), for every canary. Zero hits. Claude Code's own transcripts are outside this search: they're not the plugin's to keep.
 
 ## Long run: one project over several sessions
 This exercises the jobs together, like the portal's longer project from start to end. Its steps are our own, not the organizers'.
