@@ -29,7 +29,9 @@ for (const source of ['startup', 'resume', 'clear', 'compact']) {
     const event = loadEvent('session-start', { projectDir: fx.dir, overrides: { source } });
     const [result] = runHook(event, { projectDir: fx.dir, dataDir });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, '');
+    // Since #26 the only answer on a clean project is the watch list for the file-change watch:
+    // no context for Claude and no notice for the person.
+    assert.deepEqual(result.json, { hookSpecificOutput: { hookEventName: 'SessionStart', watchPaths: [path.join(fx.dir, 'CLAUDE.md')] } });
     assert.deepEqual(snapshot(fx.dir), before);
     assert.deepEqual(fs.readdirSync(dataDir), []);
     assertNoCanaries(fx, dataDir);

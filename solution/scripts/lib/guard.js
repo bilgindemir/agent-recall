@@ -1,5 +1,5 @@
 'use strict';
-// The secret guard (ADR 0003): one PreToolUse handler for Write, Edit and NotebookEdit.
+// The secret guard (ADR 0003): one PreToolUse handler for Write, Edit, MultiEdit and NotebookEdit.
 // It rebuilds the memory file as it would be after the edit, and denies the edit if a Secret is in it.
 // It writes, logs and caches nothing. Anything it cannot validate is denied (fail closed); the hook's
 // onFailure "block" covers the cases where it cannot answer at all (no Node, crash, timeout).
@@ -90,6 +90,9 @@ function guard(event, env) {
   const place = PLACE[location.kind];
   if (toolName === 'NotebookEdit') {
     return deny(`${place} is not a notebook. Use the Write or Edit tool for Memories.`);
+  }
+  if (toolName === 'MultiEdit') {
+    return deny(`${place} takes one change at a time. Use the Write or Edit tool for Memories.`);
   }
   const after = resultingText(toolName, input, file);
   if (after === null) return deny(`the edit to ${place} could not be validated, so it was blocked. Retry the edit.`);

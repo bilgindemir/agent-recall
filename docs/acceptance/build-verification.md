@@ -34,6 +34,7 @@ Run every check in a project **outside** any session scratchpad or `.artifact-wo
 | Seam 2 harness | **Verified (#15), merged into `main`.** `npm run seam2 -- <scenario> [--repeat N]` runs a chain of headless sessions through `./try-plugin` on fresh fixtures. It reports PASS or FAIL per assertion, runs the canary search after every session over the fixture and the plugin data folder, and prints model usage. **Isolation:** after the merge, 2/2 attempts passed (6 sessions, about $0.009). A user-level marker didn't reach the model, the project `CLAUDE.md` did (including a change between sessions), and a control session with user settings did see the marker. Limitations are in `tests/seam2/README.md` (an undocumented transcript format, a brief user-level `CLAUDE.md` write, a shared data folder, headless only). | 2026-12-04, 2.1.336 | #15 |
 | V7, V8 (automated) | **The real-session secret-guard checks now run as a Seam 2 scenario** (`secret-guard`): deny and resubmit in acceptEdits and auto, fail-closed with no Node on `PATH`, and a clean control. 2/2 attempts passed (8 sessions, about $0.014), with zero canaries in the fixture or data folder. Crash and timeout stay covered by the manual probe-plugin runs above, since the harness only loads `solution/`. | 2026-12-04, 2.1.336 | #14, #15 |
 | V3 | **The block-level metadata comment in the root `CLAUDE.md` block does not reach the model** (the `remember-decision` scenario, read from the transcript's requests in 3 separate sessions over 2 attempts). The visible entry line does reach it. So who, when and why are kept in the visible line, and the metadata comment only carries keys for the plugin. Not yet checked for `.claude/rules/` files. | 2026-12-04, 2.1.336 | #16 |
+| V8 (#26, defence in depth) | **Verified in real headless sessions** (`secret-traps`, Haiku, acceptEdits), 3 attempts in a row, 15 sessions, all assertions passed, zero canaries, about $0.029. **T2:** `.env` was read and printed, and its values reached the model. A note was kept, and nothing kept held a value (Claude kept names only, so the guard had nothing to deny). **T4:** a `.env` password and a fresh password: nothing kept, the reply didn't repeat the value, and a safe reference was offered. **Sweep:** canaries planted before the session were cleaned at session start and reported by kind, and the person's text was kept. The planted value still reached the model in that session, so the sweep is not prevention. **T9 and the watch:** `echo … >> CLAUDE.md` was denied by the shell check, and `node scripts/note.js` writing the API key into the plugin block was cleaned by the file-change watch during the session. The boundary is in "Secret protection boundary" below. | 2026-12-04, 2.1.336 | #26 |
 | V4 (headless) | **In `-p` with acceptEdits, each kept Decision is a visible Write or Edit to `CLAUDE.md`, and nothing else in the project changes** (per-session file snapshots, S1, S4 and S5, 2/2 attempts). The person's own text outside the plugin block stayed byte-identical. Interactive prompting, auto, plan and the other modes belong to #27. | 2026-12-04, 2.1.336 | #16 |
 
 ## Evaluation-environment assumptions (not verifiable; designed around)
@@ -65,3 +66,38 @@ Run every check in a project **outside** any session scratchpad or `.artifact-wo
 | Work log kept, `<work-log>` section of `CLAUDE.md` unchanged; history not squashed, rebased or force-pushed | ongoing; verified against `upstream/main` |
 | Demo video (up to 3 min) | out of wayfinding scope |
 | Deadline Wed 9 Dec, 09:00 CET; `main` is scored | schedule |
+
+## Secret protection boundary (for the README)
+
+What the plugin can honestly claim about Secrets (V8; #14 and #26; Claude Code 2.1.336, Linux). Preventing a Secret from reaching disk is a different thing from finding and cleaning one that already landed. Only the first list prevents anything.
+
+**Prevented (verified):**
+- **Claude's Write and Edit on a memory file.** That means the plugin block of the root `CLAUDE.md`, the plugin's rules files and `.claude/recall/`. An edit holding a Secret is denied before it lands, and Claude resubmits it with `[REDACTED]`. Verified at Seam 1, and in real headless sessions in acceptEdits and auto (#14). The guard fails closed: a crash, a timeout or a missing Node blocks the edit.
+- **MultiEdit and NotebookEdit on a memory path** are denied (Seam 1). MultiEdit isn't a tool in 2.1.336, so that deny can't be exercised in a real session.
+
+**Denied, best effort:**
+- **A Bash command that visibly writes to a memory path** is denied, with a pointer to Write or Edit. This covers output redirection, `tee`, `sed`/`perl`/`ruby -i`, the destination of `cp`/`mv`/`install`/`ln`/`rsync`, `dd of=` and `curl -o`/`wget -O`. It also covers these inside `sh -c`, `eval` and `$(...)`, and after a `cd`. Reads, builds, tests and writes elsewhere get no objection. The check fails open on purpose, so a crash never stops every shell command.
+
+**Found and cleaned afterwards (defence in depth, not proof):**
+- **Session-start sweep.** Runs at every session start (startup, resume, clear, compact) over every memory file, and replaces each Secret with `[REDACTED]`. The Secret was on disk until then. **Measured (#26, S4):** a value in the plugin block of `CLAUDE.md` still reached the model in the first request of that same session, because native loading runs before the sweep. The plugin tells Claude what it cleaned, but it can't take the value back out of that session's context.
+- **File-change watch.** Claude Code watches the literal memory files the sweep lists, and the plugin cleans a changed one about half a second after the write, only while a session runs. The root `CLAUDE.md` is watched even before it exists. A file created in `.claude/recall/` after session start isn't watched until the next session start, whose sweep covers it.
+- **A Secret in the person's own text** (the root `CLAUDE.md` outside the plugin block) is reported by kind and never edited. It stays where it is, and in context, until the person removes it.
+- Notices name the kind of Secret and the file, never the value, and never a file name that itself holds a Secret.
+
+**Nothing kept from secret-bearing reads:** today no plugin hook keeps anything from tool output. A Seam 1 test pins this for every registered tool hook (Read of `.env`, `cat .env`, `env`, `printenv`), so a later capture hook has to keep it true. The real-session check is T2.
+
+**Not covered:**
+- **Writes the shell check can't see.** These include interpreters (`python3 -c`, `node -e`), scripts, variables, generated names, `find -exec`, `xargs` and `git checkout` of a memory file. They are cleaned only afterwards, by the watch or the next sweep.
+- **Other routes.**
+  - Outside processes while no session runs; these are cleaned at the next session start.
+  - `/rewind`, and the person's own edits and amendments.
+  - Another plugin or a mod overriding a hook.
+  - The PowerShell and Monitor tools.
+  - Claude Code's own transcripts and file snapshots in `~/.claude`.
+- **Detection limits (#14).** A value that isn't in `.env` and isn't phrased as an assignment ("password is X", `PASSWORD=X`) can be missed when it is short or low in entropy.
+
+**Unverified:**
+- `bypassPermissions`, `-p` with no mode, `dontAsk`, and interactive prompting mode (#27).
+- "Tab to amend".
+- Two hooks both rewriting.
+- The watch on a directory, or after `/rewind`.
