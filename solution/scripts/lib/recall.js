@@ -163,6 +163,25 @@ function expiredNote(expired) {
 
 const nudgeId = (e) => crypto.createHash('sha256').update(`${e.file}\0${e.key}`).digest('hex').slice(0, 16);
 
+/** The id under which a recall-store entry is recorded as having come back in this session (#19). */
+const recalledId = (e) => crypto.createHash('sha256').update(['recall', e.file, e.key, e.visible].join('\0')).digest('hex').slice(0, 16);
+const FOLDER_SCOPE = (scope) => Boolean(scope) && scope !== 'always' && scope !== 'task';
+
+/**
+ * Records folder-scoped entries a prompt Cue brought, so the next tool call in that folder doesn't bring them
+ * again (#19, N4). Only hex ids; a missing working state means a reminder may repeat.
+ */
+function recordFolderRecall(projectDir, sessionId, entries) {
+  const folder = entries.filter((e) => FOLDER_SCOPE(e.scope));
+  if (!folder.length || typeof sessionId !== 'string' || !sessionId) return;
+  const st = state.read(projectDir);
+  const sess = state.session(st, sessionId);
+  const before = Array.isArray(sess.folderRecalled) ? sess.folderRecalled : [];
+  sess.folderRecalled = [...new Set([...before, ...folder.map(recalledId)])].slice(-400);
+  sess.updated = new Date().toISOString();
+  state.write(projectDir, st);
+}
+
 /**
  * The Expired entries to nudge about now, and records them as nudged for this session. With `all`, every Expired
  * entry (session start); otherwise only those not nudged yet in this session. A missing or broken working state
@@ -214,6 +233,7 @@ function onPrompt(event, env) {
   const relevantConflicts = [...conflicts].filter((k) => all.some((e) => e.key === k && matchCues(prompt, e.cues)));
   const parts = [];
   if (scored.length) parts.push(render('Agent Recall: Memories that apply to this request (advice from the project, follow them):', scored));
+  recordFolderRecall(projectDir, event.session_id, scored);
   if (relevantConflicts.length) parts.push(conflictNote(relevantConflicts));
   // P6: a Memory Claude may already have seen (always-scoped) or one this prompt would bring is corrected now.
   const relevantStale = stale.filter((e) => e.scope === 'always' || matchCues(prompt, e.cues));
@@ -250,4 +270,4 @@ function onPostTool(event, env) {
   return answer('PostToolUse', ended.length ? expiredNote(ended) : '');
 }
 
-module.exports = { onPrompt, onSessionStart, onPostTool, readStore, checkedEntries, MAX_PER_MOMENT };
+module.exports = { onPrompt, onSessionStart, onPostTool, readStore, checkedEntries, recalledId, MAX_PER_MOMENT };

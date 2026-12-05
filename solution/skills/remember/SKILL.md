@@ -41,6 +41,8 @@ Never keep a Secret, even when asked. If the point of the Memory *is* a Secret (
 
    For an entry in `.claude/recall/` that applies to a task, add **Cues**: `cues="release notes|what changed|changelog|version notes"`. These are 3 to 6 short phrases a person might use when that task comes up, including paraphrases. The plugin matches each phrase as a whole, so avoid a single common word ("notes", "fix") that would bring the entry back for unrelated work. Use `scope=task` for these, and `scope=always` for a checked entry that applies to every session.
 
+   For a checkable Memory about one folder (it has an End condition or evidence), use `scope=<the folder glob>`, such as `scope=migrations/**`. It comes back right after Claude touches that folder, through any tool or the shell. Its Cues may name commands that reach the folder without naming a path: `cues="db:migrate|prisma migrate"`.
+
    `kind` is `decision`, `rule` or `lesson`. `scope` is `always`, a path glob, or `task`. Add `end=<condition>` only when one was stated (a Rule with one goes in `.claude/recall/`). `session` is the first 8 characters of the session id. Keep the metadata short and harmless, and never put a value from `.env` or any other Secret in it.
 7. **Show the person** what you kept and where, in one or two lines. If an edit is denied, follow the reason you're given and resubmit.
 

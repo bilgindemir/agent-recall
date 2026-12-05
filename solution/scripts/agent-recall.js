@@ -62,6 +62,7 @@ function composed(eventName, parts) {
 const sessionStartParts = [
   defenceInDepth((event, env) => require('./lib/sweep').onSessionStart(event, env)), // the sweep first (#26)
   quiet((event, env) => require('./lib/recall').onSessionStart(event, env)), // checked recall entries (#18)
+  quiet((event, env) => require('./lib/folder').onSessionStart(event, env)), // after compaction, folder Memories may come back (#19)
 ];
 const promptParts = [
   quiet((event, env) => require('./lib/recall').onPrompt(event, env)), // prompt Cues (#18)
@@ -71,6 +72,7 @@ const promptParts = [
 
 const postToolParts = [
   quiet((event, env) => require('./lib/recall').onPostTool(event, env)), // End conditions after a shell command (#20, P4)
+  quiet((event, env) => require('./lib/folder').onPostTool(event, env)), // folder Memories for the path or command touched (#19)
   quiet((event, env) => require('./lib/lessons').onSuccess(event, env)), // a recovered failure: one Lesson nudge (#23)
 ];
 
