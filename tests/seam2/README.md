@@ -117,7 +117,7 @@ These four scenarios (#17, ADR 0002) run on Haiku in headless **auto** mode. In 
   - N2: the same, but with Write, Edit, Bash and Skill unavailable, so nothing can be kept. The Stop hook must make Claude continue exactly once. The continuing stop must not be blocked, and the opportunity must end declined.
   - N3: resumes N2's session with the same rule again. A declined opportunity isn't raised again in the session: no nudge in the prompt hook's output, no continuation, and the session still holds that one opportunity, declined.
 
-Verified 2026-12-05 on 2.1.336, in auto mode. Each scenario ran 2 attempts in a row, as separate runs with `--timeout 300` per session and 15 minutes per attempt: 26 sessions, all assertions passed, zero canaries, about $0.073. Earlier, in acceptEdits, missed capture failed because Claude's own Skill call was refused; the other three passed.
+Verified 2026-12-05 on 2.1.337 (corrected from 2.1.336: every kept transcript of these runs records 2.1.337), in auto mode. Each scenario ran 2 attempts in a row, as separate runs with `--timeout 300` per session and 15 minutes per attempt: 26 sessions, all assertions passed, zero canaries, about $0.073. Earlier, in acceptEdits, missed capture failed because Claude's own Skill call was refused; the other three passed.
 
 ## The staleness scenario
 
