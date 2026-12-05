@@ -211,6 +211,47 @@ test('N4: a folder Memory a prompt Cue brought is not injected again by the next
   assert.ok(!read(ctx, 'migrations/001_init.sql').context.includes(MIGRATIONS_LINE), 'not again after the Read');
 });
 
+// ------------------------------------------------------- V1 fallback: prompt Cues for a rules file's Memory
+
+/** Runs UserPromptSubmit and returns what the plugin added. */
+function prompt(ctx, text) {
+  const event = loadEvent('user-prompt-submit', { projectDir: ctx.fx.dir, sessionId: ctx.session, overrides: { prompt: text } });
+  return runHook(event, { projectDir: ctx.fx.dir, dataDir: ctx.dataDir })
+    .map((r) => (r.json && r.json.hookSpecificOutput && r.json.hookSpecificOutput.additionalContext) || '')
+    .join('\n\n');
+}
+
+test('V1 fallback: a prompt naming a path in a rules file\'s folder brings its Memory before the action', (t) => {
+  const ctx = setup(t);
+  const text = prompt(ctx, "Run sed -i 's/orders/purchases/' migrations/001_init.sql");
+  assert.ok(text.includes(NATIVE_LINE), 'the rules file\'s Memory, before the uncovered sed -i');
+  assert.ok(!text.includes('agent-recall:') && !text.includes('key='), 'the visible line only');
+  assert.ok(!bash(ctx, "sed -i 's/orders/purchases/' migrations/001_init.sql").context.includes(NATIVE_LINE), 'and the shell reminder after it does not repeat it');
+});
+
+test('V1 fallback: nothing for an unrelated prompt, a bare folder word, or a rules file already loaded natively', (t) => {
+  const ctx = setup(t);
+  assert.ok(!prompt(ctx, 'How should I name a new migration file?').includes(NATIVE_LINE), 'words alone are no path Cue: native loading or the path brings it');
+  assert.ok(!prompt(ctx, 'Change the heading in docs/README.md').includes(NATIVE_LINE), 'another folder');
+  assert.ok(!prompt(ctx, 'Write notes about the migrations meeting').includes(NATIVE_LINE), 'a word, not a path');
+  read(ctx, 'migrations/001_init.sql');
+  assert.ok(!prompt(ctx, 'Now rename the table in migrations/001_init.sql').includes(NATIVE_LINE), 'already loaded natively in this session');
+});
+
+test('V1 fallback: once per session, within the shared limit of three, never a rules entry holding a Secret', (t) => {
+  const ctx = setup(t);
+  assert.ok(prompt(ctx, 'Look at migrations/001_init.sql').includes(NATIVE_LINE));
+  assert.ok(!prompt(ctx, 'And migrations/001_init.sql again').includes(NATIVE_LINE), 'not twice in a session');
+  const many = [1, 2, 3, 4].map((n) => entry({ key: `t${n}`, scope: 'task', cues: ['look at migrations'], text: `Task rule ${n}. (Rule by Fixture Dev, 2026-12-05)` }));
+  const ctx2 = setup(t, { store: many });
+  const text = prompt(ctx2, 'Look at migrations/001_init.sql');
+  assert.ok((text.match(/^- /gm) || []).length <= 3, `at most three Memories per moment: ${text}`);
+  const ctx3 = setup(t, { store: [], rules: false });
+  put(ctx3, '.claude/rules/agent-recall-migrations.md', nativeRule().replace(NATIVE_LINE, `Deploy with the key ${ctx3.fx.canaries[0]}.`));
+  assert.ok(!prompt(ctx3, 'Look at migrations/001_init.sql').includes(ctx3.fx.canaries[0]), 'a Secret never comes back');
+  fs.rmSync(abs(ctx3, '.claude/rules/agent-recall-migrations.md')); // planted on purpose; not something the plugin wrote
+});
+
 // ------------------------------------------------------------------------------------------------ P5
 
 test('P5: a Memory that changed, or a session that was compacted, gets it again', (t) => {

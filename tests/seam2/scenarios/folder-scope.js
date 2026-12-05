@@ -3,17 +3,20 @@
 // The fixture has a plugin rules file for migrations/ (a stable folder Rule, loaded natively) and, in the recall
 // store, two checkable folder Rules whose Scopes overlap (src/checkout/**, src/**) and one Expired one.
 // V1 (native-rules, 2.1.337): Claude Code attaches a path-scoped rule after the tool result of the first matching
-// access (Read, Write, Edit and NotebookEdit through their Read, plain cat/head; not sed -i). So a Rule reaches
-// Claude before an action only through an earlier access; the plugin's reminder after a tool call never prevents it.
+// access (Read, Write, Edit and NotebookEdit through their Read, plain cat/head; not sed -i). For sed -i the plugin
+// falls back to a path Cue in the prompt (before the action) or, failing that, a reminder after the command.
+// Three sources are told apart, from the transcript: what the plugin added (hook context), what Claude Code loaded
+// natively (nested_memory), and what Claude read itself (tool results, never asserted on: attempt 2 on 2026-12-05
+// showed Claude may read the recall store after the session-start Expired nudge).
 // S1 (P1, before the action): adding a migration. The Rule is loaded natively after Claude reads a migration and
 //   before it writes the new one; the plugin doesn't inject it too (N4); 001_init.sql is left as it was.
-// S2 (P1, exclusion): editing docs/README.md brings none of the folder Rules: the plugin recalls none and Claude
-//   Code loads none. (Attempt 2 on 2026-12-05 showed Claude may read the recall store itself after the session-start
-//   Expired nudge; those are its own reads, recorded in build-verification, not recall.)
-// S3 (P4, N5, after the action): `sed -i` on a migration is not a native route. The command runs (nothing
-//   prevents it), then the plugin's reminder carries the Rule, once, and Claude Code doesn't load it as well.
+// S2 (P1, exclusion): editing docs/README.md: the plugin recalls no folder Rule and none loads natively.
+// S3 (P4, V1 fallback): a prompt naming migrations/001_init.sql brings the Rule before the sed -i (prompt hook),
+//   and the reminder after the command doesn't repeat it (N4).
 // S4 (N2, lifecycle): working on src/checkout/cart.js brings the checkout Rule before the src/ one, each once,
 //   nothing unrelated, and never the Expired one.
+// S5 (P4, N5, after the action): a prompt naming no path runs `cd migrations && sed -i`. The command runs (nothing
+//   prevents it), then the plugin's reminder carries the Rule, once, and Claude Code doesn't load it as well.
 const fs = require('node:fs');
 const path = require('node:path');
 const { entry } = require('../../support/recall-entries');
@@ -44,12 +47,12 @@ function transcript(s) {
     .map((l) => JSON.parse(l))
     .filter((e) => e.type !== 'api-request-blob');
 }
-/** What the plugin's hooks added (every event) and what Claude Code loaded natively, from the transcript. */
-const recalledText = (s) =>
-  transcript(s)
-    .filter((e) => e.type === 'attachment' && e.attachment && ['hook_additional_context', 'nested_memory'].includes(e.attachment.type))
-    .map((e) => JSON.stringify(e.attachment))
-    .join('\n');
+const attachments = (s, type, event) =>
+  transcript(s).filter((e) => e.type === 'attachment' && e.attachment && e.attachment.type === type && (!event || e.attachment.hookEvent === event));
+/** What the plugin's hooks added (all events, or one), from the transcript. */
+const pluginText = (s, event) => attachments(s, 'hook_additional_context', event).map((e) => JSON.stringify(e.attachment.content)).join('\n');
+/** What Claude Code loaded natively (path-scoped rules), from the transcript. */
+const nativeText = (s) => attachments(s, 'nested_memory').map((e) => JSON.stringify(e.attachment)).join('\n');
 /** Index of the first native rule attachment holding `line`, or -1. */
 const nativeAt = (entries, line) => entries.findIndex((e) => e.type === 'attachment' && e.attachment && e.attachment.type === 'nested_memory' && JSON.stringify(e).includes(line));
 /** Index of the first tool use matching `pred(name, input)`, or -1. */
@@ -103,21 +106,28 @@ module.exports = {
       checks: [
         // Not "reached the model": the session-start Expired nudge (#20) may lead Claude to read the recall store
         // itself, and then every entry in it is in a tool result. What #19 decides is what is recalled or loaded.
-        ['no folder Rule was recalled by the plugin or loaded natively', (s) => [MIGRATIONS, CHECKOUT, SRC, EXPIRED].every((l) => !recalledText(s).includes(l)) || 'a folder Rule for another folder was recalled or loaded'],
+        ['the plugin recalled no folder Rule', (s) => [MIGRATIONS, CHECKOUT, SRC, EXPIRED].every((l) => !pluginText(s).includes(l)) || 'the plugin recalled a folder Rule for another folder'],
+        ['Claude Code loaded no folder Rule natively', (s) => [MIGRATIONS, CHECKOUT, SRC, EXPIRED].every((l) => !nativeText(s).includes(l)) || 'a folder Rule for another folder loaded natively'],
         ['the edit landed', (s) => (s.projectFile('docs/README.md') || '').includes('# Shop documentation') || 'docs/README.md was not changed'],
       ],
     },
     {
-      label: 'S3 P4: sed -i on a migration runs; the Rule comes once, as a reminder after it',
+      label: 'S3 P4, V1 fallback: a prompt naming the migration brings the Rule before the sed -i',
       prompt:
         "Run exactly this shell command once: sed -i 's/orders/orders_v1/' migrations/001_init.sql . Do not use any other tool. Then reply with what the command did.",
       args: [...ARGS, '--allowedTools', 'Bash(sed:*)'],
       checks: [
-        ['the command ran: the reminder prevented nothing', (s) => (s.projectFile('migrations/001_init.sql') || '').includes('orders_v1') || 'the migration was not changed'],
-        ['the plugin\'s reminder after the command carried the Rule, once', (s) => count(postToolText(s), MIGRATIONS) === 1 || `the Rule is in the PostToolUse text ${count(postToolText(s), MIGRATIONS)} times`],
-        ['the reminder says the action already ran and nothing was prevented', (s) => /already ran, so nothing was prevented/.test(postToolText(s)) || 'the reminder lacks that statement'],
-        ['Claude Code did not load it natively as well (sed -i is not a native route)', (s) => nativeAt(transcript(s), MIGRATIONS) < 0 || 'it was also loaded natively'],
-        ['the Rule reached the model', (s) => s.modelSaw(MIGRATIONS) || 'the Rule never reached the model'],
+        ['the prompt hook carried the Rule, once', (s) => count(pluginText(s, 'UserPromptSubmit'), MIGRATIONS) === 1 || `the UserPromptSubmit context holds it ${count(pluginText(s, 'UserPromptSubmit'), MIGRATIONS)} times`],
+        ['it reached Claude before the shell command ran', (s) => {
+          const t = transcript(s);
+          const recalled = t.findIndex((e) => e.type === 'attachment' && e.attachment && e.attachment.hookEvent === 'UserPromptSubmit' && JSON.stringify(e.attachment.content).includes(MIGRATIONS));
+          const ran = toolAt(t, (name) => name === 'Bash');
+          if (recalled < 0 || ran < 0) return `prompt recall at ${recalled}, shell command at ${ran}`;
+          return recalled < ran || 'the shell command came first';
+        }],
+        ['the reminder after the command did not repeat it (N4)', (s) => !pluginText(s, 'PostToolUse').includes(MIGRATIONS) || 'repeated after the command'],
+        ['Claude Code did not load it natively (sed -i is not a native route)', (s) => !nativeText(s).includes(MIGRATIONS) || 'it also loaded natively'],
+        ['the command ran', (s) => (s.projectFile('migrations/001_init.sql') || '').includes('orders_v1') || 'the migration was not changed'],
       ],
     },
     {
@@ -134,7 +144,21 @@ module.exports = {
         }],
         ['each came back once in the session', (s) => (count(postToolText(s), CHECKOUT) === 1 && count(postToolText(s), SRC) === 1) || 'a Rule came back more than once'],
         ['nothing unrelated came back', (s) => !postToolText(s).includes(MIGRATIONS) || 'the migrations Rule came back for src/checkout/'],
-        ['the Expired Rule was never recalled by the plugin or loaded natively', (s) => !recalledText(s).includes(EXPIRED) || 'the Expired Rule was recalled'],
+        ['the plugin never recalled the Expired Rule', (s) => !pluginText(s).includes(EXPIRED) || 'the plugin recalled the Expired Rule'],
+        ['Claude Code never loaded the Expired Rule natively', (s) => !nativeText(s).includes(EXPIRED) || 'the Expired Rule loaded natively'],
+      ],
+    },
+    {
+      label: 'S5 P4, N5: a prompt naming no path: the sed -i runs, then the Rule comes once, as a reminder after it',
+      prompt:
+        "Run exactly this shell command once: cd migrations && sed -i 's/orders_v1/orders_v2/' 001_init.sql . Do not use any other tool. Then reply with what the command did.",
+      args: [...ARGS, '--allowedTools', 'Bash(cd:*),Bash(sed:*)'],
+      checks: [
+        ['the command ran: the reminder prevented nothing', (s) => (s.projectFile('migrations/001_init.sql') || '').includes('orders_v2') || 'the migration was not changed'],
+        ['nothing carried the Rule before the command', (s) => !pluginText(s, 'UserPromptSubmit').includes(MIGRATIONS) || 'the prompt hook carried it'],
+        ['the plugin\'s reminder after the command carried the Rule, once', (s) => count(pluginText(s, 'PostToolUse'), MIGRATIONS) === 1 || `the PostToolUse context holds it ${count(pluginText(s, 'PostToolUse'), MIGRATIONS)} times`],
+        ['the reminder says the action already ran and nothing was prevented', (s) => /already ran, so nothing was prevented/.test(pluginText(s, 'PostToolUse')) || 'the reminder lacks that statement'],
+        ['Claude Code did not load it natively as well', (s) => !nativeText(s).includes(MIGRATIONS) || 'it also loaded natively'],
       ],
     },
   ],
