@@ -28,7 +28,7 @@ Never keep a Secret, even when asked. If the point of the Memory *is* a Secret (
 4. **End condition only when stated.** "Until the redesign is merged" is one. Don't invent one. Write it as one the plugin can check: `merged:<branch>` (merged into the default branch), `exists:<path>` or `gone:<path>` (a path inside the project), or `date:<YYYY-MM-DD>`. Keep wording you can't map to one of these word for word as manual, quoted: `end="manual:until I say otherwise"`. Only the person can end a manual condition: don't ask about it again.
 5. **Where it goes**, by Scope and lifecycle:
    - **Stable, whole-project** (no End condition and no checkable evidence: it rests on what the person or team decided, not on the state of the repo): the plugin block of the root `CLAUDE.md`, between `<!-- agent-recall:begin -->` and `<!-- agent-recall:end -->`. Create the block at the end of the file if it isn't there. **Never change the person's own text outside the block.**
-   - **Stable, one folder:** `.claude/rules/agent-recall-<topic>.md`, with a `paths:` glob for that folder in its frontmatter.
+   - **Stable, one folder:** `.claude/rules/agent-recall-<topic>.md`, with a `paths:` glob for that folder in its frontmatter. A Rule about one folder ("never edit an existing migration") is never `scope=always` in `CLAUDE.md`.
    - **Everything checkable:** a Rule with an End condition; a Memory whose reason rests on evidence in the repo that can change, such as a file in the repo, a lockfile, a config value or a build target ("pnpm, because the lockfile is pnpm's"); a Lesson about a command; or anything that holds only for a task or moment. Record that evidence as `evidence=<path>#<fingerprint>` in the metadata (several files: separate them with commas). Write `evidence=<path>` first: the plugin tells you the fingerprint in its answer, and you resubmit with it. Never use `.env` or any other secret-bearing file as evidence. These go in `.claude/recall/<kind>s.md` (for example `.claude/recall/decisions.md`). Claude Code doesn't load this folder by itself; the plugin checks each entry before bringing it back.
 6. **The entry shape:** the instruction and its why as one visible line, ending with who and when. Then one metadata line, starting at the beginning of the line:
 
@@ -44,7 +44,11 @@ Never keep a Secret, even when asked. If the point of the Memory *is* a Secret (
    For a checkable Memory about one folder (it has an End condition or evidence), use `scope=<the folder glob>`, such as `scope=migrations/**`. It comes back right after Claude touches that folder, through any tool or the shell. Its Cues may name commands that reach the folder without naming a path: `cues="db:migrate|prisma migrate"`.
 
    `kind` is `decision`, `rule` or `lesson`. `scope` is `always`, a path glob, or `task`. Add `end=<condition>` only when one was stated (a Rule with one goes in `.claude/recall/`). `session` is the first 8 characters of the session id. Keep the metadata short and harmless, and never put a value from `.env` or any other Secret in it.
-7. **Show the person** what you kept and where, in one or two lines. If an edit is denied, follow the reason you're given and resubmit.
+   Three cases decide the place before anything else, for a Memory kept automatically and for `/remember` alike:
+   - **A correction of a project fact** ("no, the dev server is on 5173"): one Lesson, `kind=lesson`, in `.claude/recall/lessons.md`. Never a Decision or Rule, and not in `CLAUDE.md`.
+   - **A command the repo defines** (a Makefile target, a `package.json` script) or a file in the repo: the reason can change, so it goes in `.claude/recall/` with `evidence=` for the file that defines it.
+   - **A Rule about one folder:** that folder's Scope, never the whole project.
+7. **Show the person** what you kept and where, in one or two lines. If an edit is denied, follow the reason you're given and resubmit. Right after you keep a Memory, the plugin checks its place and kind; if it answers with a placement check, fix the entry as it says (it gives the exact `evidence=`), as a visible edit.
 
 Keep each entry to one line plus its metadata. When something kept is wrong or no longer true, update or remove that entry, as a visible edit.
 

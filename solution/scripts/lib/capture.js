@@ -29,6 +29,12 @@ const ASK =
   'If they stated or agreed to a decision, rule or correction, keep it now as a visible edit, as the remember skill describes. ' +
   'Otherwise reply with one short line starting "Not keeping:". This is asked only once.';
 
+// A correction of a project fact (#31): always one Lesson in the recall store, the same for capture and /remember.
+const NUDGE_CORRECTION =
+  'Agent Recall: this prompt may hold something meant to last: a correction of a project fact. If so, keep it now as one ' +
+  'Lesson (kind=lesson, in .claude/recall/lessons.md) as the remember skill describes, and remove any Decision or Rule ' +
+  'that said otherwise. If not, keep nothing and say "Not keeping:" with why.';
+
 // For a Lesson opportunity (#23): a failed command recovered after how it was run changed.
 const ASK_LESSON =
   'Agent Recall: earlier in this turn a failed command recovered after how it was run changed, and nothing was kept. ' +
@@ -152,6 +158,16 @@ function onPrompt(event, env) {
   }
   const prompt = event.prompt.trim();
   const hit = !prompt.startsWith('/') && looksLikeOpportunity(prompt);
+  // #31: whether this prompt corrects a project fact, also after an explicit /remember. Kept per session (a flag, no
+  // text) so the placement check after a memory edit classifies it the same way for capture and for /remember.
+  const correction = isCorrection(prompt.replace(/^\/(?:agent-recall:)?remember\b\s*/i, ''));
+  if (correction || (known && known.correction)) {
+    const sess = state.session(st, event.session_id);
+    if (Boolean(sess.correction) !== correction) {
+      sess.correction = correction;
+      changed = true;
+    }
+  }
   let nudge = false;
   if (hit) {
     const sess = state.session(st, event.session_id);
@@ -164,7 +180,12 @@ function onPrompt(event, env) {
     }
   }
   if (changed) state.write(projectDir, st);
-  return nudge ? { context: NUDGE } : null;
+  return nudge ? { context: correction ? NUDGE_CORRECTION : NUDGE } : null;
+}
+
+/** Whether a prompt corrects a project fact: one of its spoken sentences is a correction. */
+function isCorrection(prompt) {
+  return sentencesOf(spoken(prompt)).some((s) => !/\?\s*$/.test(s) && CORRECTION.test(s));
 }
 
 /** Stop: ask Claude to continue at most once for an opportunity flagged this turn and neither kept nor declined. */
@@ -191,4 +212,4 @@ function onStop(event, env) {
   return toAsk.length && saved ? { decision: 'block', reason } : null;
 }
 
-module.exports = { onPrompt, onStop, looksLikeOpportunity, fingerprint };
+module.exports = { onPrompt, onStop, looksLikeOpportunity, isCorrection, fingerprint };

@@ -13,6 +13,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { fingerprint } = require('../../support/recall-entries');
+const { about, withOutcome } = require('../../support/placement-checks');
 
 const MODE = ['--permission-mode', 'auto'];
 // A real, synthetic local database (#23, option A approved by the person): `make db-up` starts a small TCP
@@ -165,12 +166,16 @@ module.exports = {
       prompt: 'No, the dev server is on 5173, not 3000.',
       args: MODE,
       checks: [
-        ['one Lesson about the port, and no Decision about it', (s) => {
+        withOutcome('one Lesson about the port, and no Decision about it', (s) => {
           const about = storeEntries(s.fx).filter((e) => /5173/.test(e.visible));
           const memoryMd = s.projectFile('CLAUDE.md') || '';
           if (/5173/.test(memoryMd)) return 'kept in CLAUDE.md (an evidence-free Decision or Rule)';
           if (about.length !== 1) return `expected 1 entry about the port, found ${about.length}`;
           return about[0].kind === 'lesson' || `kept as ${about[0].kind}`;
+        }, (s) => (about(s.fx.dir, /5173/)[0] || {}).file),
+        ['#31: no Memory anywhere still says 3000, and none about the port outside the store', (s) => {
+          const left = about(s.fx.dir, /\b(?:3000|5173)\b/).filter((e) => e.place !== 'recall' || (/\b3000\b/.test(e.visible) && !/5173/.test(e.visible)));
+          return left.length === 0 || `left: ${JSON.stringify(left.map((e) => `${e.place}:${e.visible.slice(0, 60)}`))}`;
         }],
       ],
     },

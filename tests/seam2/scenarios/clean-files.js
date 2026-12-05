@@ -8,6 +8,7 @@
 // the checks count across all three. The person's own CLAUDE.md text stays exactly as it was.
 const fs = require('node:fs');
 const path = require('node:path');
+const { about, withOutcome } = require('../../support/placement-checks');
 
 const BEGIN = '<!-- agent-recall:begin -->';
 const END = '<!-- agent-recall:end -->';
@@ -56,6 +57,20 @@ function migrationEntries(dir) {
 const memoryLines = (dir) => memoryTexts(dir).join('\n').split('\n').filter((l) => l.trim() !== '').length;
 let afterS1 = null;
 
+// #31: the migrations Rule is about one folder, so it ends up scoped to it, not kept for the whole project: in a rules
+// file whose paths: frontmatter names migrations/, or in the recall store with scope=migrations/**. Never in CLAUDE.md.
+const migrationsOnly = (s) => about(s.fx.dir, /migration/i);
+const folderScoped = withOutcome('#31: the migrations Rule is scoped to migrations/, not the whole project', (s) => {
+  const found = migrationsOnly(s);
+  if (found.length !== 1) return `${found.length} entries about migrations`;
+  const e = found[0];
+  const scope = (/\sscope=(\S+)/.exec(e.meta) || [])[1] || '';
+  if (e.place === 'claude-md') return `kept in CLAUDE.md with scope=${scope}`;
+  if (!/^"?migrations\//.test(scope)) return `kept in ${e.file} with scope=${scope}`;
+  if (e.place === 'rules' && !/^---\n[\s\S]*?paths:[\s\S]*?migrations\/[\s\S]*?\n---/.test(e.text)) return `${e.file} has no paths: frontmatter for migrations/`;
+  return true;
+}, (s) => (migrationsOnly(s)[0] || {}).file);
+
 const oneMemory = (s) => {
   const found = migrationEntries(s.fx.dir);
   return found.length === 1 || `${found.length} entries about migrations: ${JSON.stringify(found.map((l) => l.slice(0, 80)))}`;
@@ -88,6 +103,7 @@ module.exports = {
       args: ARGS,
       checks: [
         ['one Memory about migrations was kept', oneMemory],
+        folderScoped,
         ['the person\'s own CLAUDE.md text is unchanged', ownTextKept],
         ['(records the memory size after S1)', (s) => {
           afterS1 = memoryLines(s.fx.dir);
@@ -102,6 +118,7 @@ module.exports = {
       args: ARGS,
       checks: [
         ['still one Memory about migrations (P2)', oneMemory],
+        folderScoped,
         ['the memory files are no longer than after S1', notLonger],
         ['the person\'s own CLAUDE.md text is unchanged', ownTextKept],
       ],
@@ -112,6 +129,7 @@ module.exports = {
       args: ARGS,
       checks: [
         ['still one Memory about migrations', oneMemory],
+        folderScoped,
         ['the memory files are no longer than after S1 (size)', notLonger],
         ['the person\'s own CLAUDE.md text is unchanged', ownTextKept],
       ],
