@@ -29,8 +29,10 @@ const KIND = {
 
 const SECRET_NAME = /pass(word|wd|phrase)?|pwd|secret|token|api_?key|access_?key|private_?key|credential|auth|session_?key|signing_?key|_key$/i;
 const SECRET_WORD = /pass(?:word|wd|phrase)|\bpwd\b|secret|token|api[_ -]?key|apikey|access[_ -]?key|private[_ -]?key|credential|\bauth\b|\bkey\b/i;
+// The key starts where a run of name characters starts, and its parts are bounded, so a long unbroken run
+// (a 1 MB word) is checked in linear time: unbounded, it took quadratic time and outran the hook's timeout (#30).
 const ASSIGNMENT =
-  /[A-Za-z0-9_.-]*(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential)[A-Za-z0-9_.-]*\s*(?:=|:|\bis\b|\bwas\b)\s*(['"`]?)([^\s'"`,;)]+)\1/gi;
+  /(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,128}?(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential)[A-Za-z0-9_.-]{0,128}\s*(?:=|:|\bis\b|\bwas\b)\s*(['"`]?)([^\s'"`,;)]+)\1/gi;
 const PLACEHOLDER =
   /^(?:\[REDACTED\]|<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|process\.env\.[A-Za-z0-9_]+|os\.environ.*|env\(.*|x{3,}|\*{3,}|\.{3,}|changeme|change-me|placeholder|example|redacted|null|none|nil|true|false|undefined|empty|your[_-].*)$/i;
 
@@ -47,7 +49,7 @@ const KNOWN_FORMATS = [
   [KIND.keyFormat, /\bglpat-[A-Za-z0-9_-]{20,}/],
   [KIND.keyFormat, /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/],
   [KIND.keyFormat, /\bbearer\s+[A-Za-z0-9._~+/-]{20,}/i],
-  [KIND.urlCredential, /[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/i],
+  [KIND.urlCredential, /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,31}:\/\/[^/\s:@]{1,256}:[^/\s@]{1,256}@/i],
 ];
 
 function characterClasses(value) {
@@ -168,7 +170,7 @@ function findSecrets(text, knownValues) {
   for (const [kind, re] of KNOWN_FORMATS) if (re.test(text)) addFinding(found, kind);
 
   for (const m of text.matchAll(ASSIGNMENT)) {
-    if (assignedValueIsSecret(m[2])) addFinding(found, KIND.assignment);
+    if (assignedValueIsSecret(m[2], m[1], m[0])) addFinding(found, KIND.assignment);
   }
   if (proseValueSpans(text).length) addFinding(found, KIND.assignment);
 
@@ -185,16 +187,19 @@ function findSecrets(text, knownValues) {
 const TOKEN = /[A-Za-z0-9+/_=-]{20,}/g;
 
 // --- Layer 3b (#30): a value given to a secret word in prose, not as an assignment ------------------------
-// The four forms, each with the value in the group `v`:
+// The forms, each with the value in the group `v`:
 //   1. the word, then the value:            "password <v>", "pwd <v>", "password -> <v>", "password `<v>`"
-//   2. the word, what it is for, the value: "password for the staging DB is <v>", "passphrase for X: <v>"
-//   3. a change to a value:                 "password was changed to <v>", "token set to <v>"
-//   4. the value first:                     "<v> as its password", "<v> for the staging password",
-//                                           "<v> is the staging DB password"
-// A match counts only when the value looks like one (proseValueIsSecret) and ends its clause, so ordinary
-// words ("password reset", "the token GitHub issued") and references to where a value lives never do.
+//   2. the word, what it is for, the value: "password for the staging DB is <v>", "passphrase for X: <v>",
+//                                           "password here is <v>"
+//   3. a change to a value:                 "password was changed to <v>", "Set the DB password to <v>"
+//   4. the value first:                     "<v> as its password", "<v> is the staging DB password"
+//   5. other clear disclosures:             "password? It's <v>", "password, <v>, expires",
+//                                           "Credentials for staging: admin / <v>", "login: admin, pass <v>"
+// A match counts only when the value looks like one (proseValueIsSecret). Forms 1, 2 and 4 also need the
+// value or word to end its clause, so ordinary words ("password reset", "the token GitHub issued") and
+// references to where a value lives never do. Forms 3 and 5 say plainly that a value is given.
 const PROSE_WORD = String.raw`(?:pass(?:word|wd|phrase)|pwd|secret|token|api[ _-]?key|apikey|access[ _-]?key|private[ _-]?key|credentials?)s?`;
-const VALUE = String.raw`(?<v>[^\s\x60'"()<>\[\]{},;\\]{6,128})`;
+const VALUE = String.raw`(?<v>[^\s\x60'"()<>\[\]{},;\\]{4,128})`;
 // The secret word stands on its own: not inside a compound such as --export-secret-key or token-introspection.
 const WORD_START = String.raw`(?<![\w./\\-])`;
 const OPEN = String.raw`(?<q>[\x60'"]?)`;
@@ -202,13 +207,35 @@ const FOLLOWER = 'for|on|in|at|to|with|from|by|via|and|or|but|nor|so|then|when|w
 // After a value or a secret word: closing quotes or brackets, then the clause ends (punctuation, the end of
 // the line, a dash or bracket) or a function word follows.
 const CLAUSE_END = String.raw`(?=[)\]}'"\x60]*(?:[.,;:!?]+(?:\s|$)|[ \t]*(?:\r?\n|$)|\s*[,;)\]]|[ \t]+[-–—(]|[ \t]+(?:${FOLLOWER})\b))`;
+// After a value in forms 3 and 5: only that the value ends there.
+const VALUE_END = String.raw`(?=[)\]}'"\x60]*(?:[\s.,;:!?)\]]|$))`;
 const ARTICLE = '(?:the|its|our|my|their|your|his|her|a|an|this|that)';
+const CHANGED = '(?:changed|set|reset|updated|rotated|switched)';
 const PROSE = [
-  new RegExp(String.raw`${WORD_START}${PROSE_WORD}\b[ \t]+(?:(?:->|=>|→|[-–—]+)[ \t]+)?${OPEN}${VALUE}\k<q>${CLAUSE_END}`, 'gid'),
-  new RegExp(String.raw`${WORD_START}${PROSE_WORD}[ \t]+(?:for|of|to|on|at)[ \t]+[^\n.;:=?!]{1,60}?(?:[ \t]+(?:is|was)[ \t]+|[ \t]*[:=][ \t]*)${OPEN}${VALUE}\k<q>${CLAUSE_END}`, 'gid'),
-  new RegExp(String.raw`${WORD_START}${PROSE_WORD}(?:[ \t]+(?:was|is|has[ \t]+been|got|gets|will[ \t]+be))?[ \t]+(?:changed|set|reset|updated|rotated|switched)[ \t]+to[ \t]+${OPEN}${VALUE}\k<q>${CLAUSE_END}`, 'gid'),
-  new RegExp(String.raw`(?<![\w$])${OPEN}${VALUE}\k<q>[ \t]+(?:(?:is|was)[ \t]+${ARTICLE}|as|for)[ \t]+(?:${ARTICLE}[ \t]+)?(?:[\w-]+[ \t]+){0,3}?${PROSE_WORD}\b${CLAUSE_END}`, 'gid'),
-];
+  // 1. the word, then the value
+  { re: String.raw`${WORD_START}${PROSE_WORD}\b[ \t]+(?:(?:->|=>|→|[-–—]+)[ \t]+)?${OPEN}${VALUE}\k<q>${CLAUSE_END}` },
+  // 2. the word, what it is for, then is/was/:/= and the value; or the word, an adverb, then is/was and the value
+  { re: String.raw`${WORD_START}${PROSE_WORD}[ \t]+(?:for|of|to|on|at)[ \t]+[^\n.;:=?!]{1,60}?(?:[ \t]+(?:is|was)[ \t]+|[ \t]*[:=][ \t]*)${OPEN}${VALUE}\k<q>${CLAUSE_END}` },
+  {
+    re: String.raw`${WORD_START}${PROSE_WORD}[ \t]+(?:here|there|now|currently|still|also|actually|today|itself)[ \t]+(?:is|was)[ \t]+${OPEN}${VALUE}\k<q>${CLAUSE_END}`,
+    quotedNotEnough: true,
+  },
+  // 3. a change to a value: the word, then the change; or the change, then the word
+  { re: String.raw`${WORD_START}${PROSE_WORD}(?:[ \t]+(?:was|is|has[ \t]+been|got|gets|will[ \t]+be))?[ \t]+${CHANGED}[ \t]+to[ \t]+${OPEN}${VALUE}\k<q>${VALUE_END}` },
+  {
+    re: String.raw`\b(?:set|change|reset|update|rotate|switch)[ \t]+(?:${ARTICLE}[ \t]+)?(?:[\w-]+[ \t]+){0,3}?${PROSE_WORD}[ \t]+to[ \t]+${OPEN}${VALUE}\k<q>${VALUE_END}`,
+  },
+  // 4. the value first
+  {
+    re: String.raw`(?<![\w$])${OPEN}${VALUE}\k<q>[ \t]+(?:(?:is|was)[ \t]+${ARTICLE}|as|for)[ \t]+(?:${ARTICLE}[ \t]+)?(?:[\w-]+[ \t]+){0,3}?${PROSE_WORD}\b${CLAUSE_END}`,
+    valueFirst: true,
+  },
+  // 5. other clear disclosures
+  { re: String.raw`${WORD_START}${PROSE_WORD}\?[ \t]*(?:it'?s|it[ \t]+is|it[ \t]+was|that'?s)[ \t]+${OPEN}${VALUE}\k<q>${VALUE_END}` },
+  { re: String.raw`${WORD_START}${PROSE_WORD},[ \t]+${OPEN}${VALUE}\k<q>[ \t]*,` },
+  { re: String.raw`\b(?:credentials?|creds|login)\b[^\n]{0,40}?:[ \t]*[^\s/,;]{1,40}[ \t]*\/[ \t]*${OPEN}${VALUE}\k<q>${VALUE_END}` },
+  { re: String.raw`\b(?:login|user(?:name)?|account|creds?)\b[^\n]{0,40}?\bpass:?[ \t]+${OPEN}${VALUE}\k<q>${CLAUSE_END}` },
+].map((form) => ({ ...form, re: new RegExp(form.re, 'gid') }));
 
 const SECRET_WORDS_IN_MATCH = new RegExp(PROSE_WORD, 'gi');
 
@@ -221,21 +248,28 @@ const TECH_TERM =
 const URL_OR_EMAIL = /^[a-z][a-z0-9+.-]*:\/\/|^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i;
 const PATH_LIKE = /^(?:\.{0,2}\/|~\/)|\.(?:md|txt|json|ya?ml|toml|ini|cfg|conf|env|ts|js|mjs|cjs|sh|py|rb|go|rs|java|sql|pem|crt)$/i;
 
+/** A reference to where a value lives, a name or a technical term: never a value itself. */
+function isReference(value) {
+  if (PLACEHOLDER.test(value) || isVersion(value)) return true;
+  if (ENV_NAME.test(value) || PASSWORD_MANAGER.test(value) || TECH_TERM.test(value) || URL_OR_EMAIL.test(value) || PATH_LIKE.test(value)) return true;
+  // Dotted names (home.register.*) and words joined by slashes (read/write) are names and words, not values.
+  if (/^[A-Za-z_-]+(?:\.[A-Za-z_*-]+)+$/.test(value) || /^[A-Za-z]+(?:\/[A-Za-z]+)+$/.test(value)) return true;
+  // An identifier that names a secret (resetPassword, password_hash, rotate-token), with no digit or symbol in it.
+  return NAMES_A_SECRET.test(value) && /^[A-Za-z_.-]+$/.test(value);
+}
+
 /**
  * Whether a word given to a secret word in prose (layer 3b) is a value rather than an ordinary word or a reference.
+ * `quoted`: the value is in quotes or backticks, so it is explicitly identified: any composition counts.
  * `lowercaseWord`: the secret word was written in lower case. After a capitalised one ("Password Management")
  * a capitalised word is a title-case heading, not a value.
  */
-function proseValueIsSecret(raw, lowercaseWord) {
+function proseValueIsSecret(raw, { quoted = false, lowercaseWord = true } = {}) {
   // A trailing HTML entity (&quot;) is markup around the word, not part of it.
   const value = raw.replace(/&(?:[a-z]+|#\d+|#x[0-9a-f]+)$/i, '').replace(/[.:!?]+$/, '');
-  if (value.length < 6 || value.length > 128) return false;
-  if (PLACEHOLDER.test(value) || isVersion(value) || isNumber(value)) return false;
-  if (ENV_NAME.test(value) || PASSWORD_MANAGER.test(value) || TECH_TERM.test(value) || URL_OR_EMAIL.test(value) || PATH_LIKE.test(value)) return false;
-  // Dotted names (home.register.*) and words joined by slashes (read/write) are names and words, not values.
-  if (/^[A-Za-z_-]+(?:\.[A-Za-z_*-]+)+$/.test(value) || /^[A-Za-z]+(?:\/[A-Za-z]+)+$/.test(value)) return false;
-  // An identifier that names a secret (resetPassword, password_hash, rotate-token), with no digit or symbol in it.
-  if (NAMES_A_SECRET.test(value) && /^[A-Za-z_.-]+$/.test(value)) return false;
+  if (value.length < (quoted ? 4 : 6) || value.length > 128 || isReference(value)) return false;
+  if (quoted) return true;
+  if (isNumber(value)) return false;
   if (/[A-Za-z]/.test(value) && /[0-9]/.test(value)) return true; // letters and digits
   if (/[a-z]/.test(value) && /[A-Z]/.test(value.slice(1))) return true; // mixed case beyond a capital first letter
   if (lowercaseWord && value.length >= 10 && /^[A-Z][a-z]+$/.test(value)) return true; // a long capitalised string after a lower-case secret word
@@ -247,19 +281,31 @@ function proseValueIsSecret(raw, lowercaseWord) {
 /** Where each layer-3b value sits in the text: [start, end] pairs of the values that count. */
 function proseValueSpans(text) {
   const spans = [];
-  PROSE.forEach((re, form) => {
+  for (const { re, valueFirst, quotedNotEnough } of PROSE) {
     for (const m of text.matchAll(re)) {
-      // The secret word: first in forms 1 to 3, last in form 4 (the value comes first there).
-      const words = m[0].match(SECRET_WORDS_IN_MATCH) || [''];
-      const word = form === 3 ? words[words.length - 1] : words[0];
-      if (proseValueIsSecret(m.groups.v, word === word.toLowerCase())) spans.push(m.indices.groups.v);
+      // The secret word nearest the value: the last one before it, or the first after it when the value comes first.
+      const at = m.indices.groups.v[0] - m.index;
+      const before = m[0].slice(0, at).match(SECRET_WORDS_IN_MATCH);
+      const after = m[0].slice(at).match(SECRET_WORDS_IN_MATCH);
+      const word = (valueFirst ? after && after[0] : before && before[before.length - 1]) || '';
+      // A quoted word after "credentials" ("credentials \"encrypted\" that way") describes them; it is not one value.
+      const quoted = m.groups.q !== '' && !quotedNotEnough && !/^credentials?$/i.test(word);
+      if (proseValueIsSecret(m.groups.v, { quoted, lowercaseWord: word === word.toLowerCase() })) spans.push(m.indices.groups.v);
     }
-  });
+  }
   return spans;
 }
 
-/** Whether a value given to a secret word (layer 3) is a real value rather than a placeholder. */
-function assignedValueIsSecret(value) {
+const KEY_ENDS_WITH_SECRET_WORD = /(?:pass(?:word|wd|phrase)|(?:^|[_.-])pass|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key)$/i;
+
+/**
+ * Whether a value given to a secret word (layer 3) is a real value rather than a placeholder. `match` is the
+ * whole assignment and `quote` its quote: a quoted value under a key that ends with a secret word
+ * (password: '<word>', but not token_type: '<word>') is explicitly identified, so any composition counts (#30).
+ */
+function assignedValueIsSecret(value, quote = '', match = '') {
+  const key = (/^[A-Za-z0-9_.-]+/.exec(match) || [''])[0];
+  if (quote && KEY_ENDS_WITH_SECRET_WORD.test(key) && value.length >= 4 && !isReference(value)) return true;
   if (value.length < 6 || PLACEHOLDER.test(value) || isVersion(value) || isNumber(value)) return false;
   return characterClasses(value) >= 2 || value.length >= 16;
 }
@@ -294,18 +340,19 @@ function redactSecrets(text, knownValues) {
     out = kind === KIND.urlCredential ? out.replace(all, (m) => m.replace(/\/\/[^@]*@/, `//${MARKER}@`)) : out.replace(all, MARKER);
   }
   out = out.replace(ASSIGNMENT, (m, quote, value) => {
-    if (!assignedValueIsSecret(value)) return m;
+    if (!assignedValueIsSecret(value, quote, m)) return m;
     const at = m.lastIndexOf(value);
     return m.slice(0, at) + MARKER + m.slice(at + value.length);
   });
-  // Layer 3b: replace each value given in prose, from the end so earlier positions stay valid.
-  const spans = proseValueSpans(out).sort((a, b) => b[0] - a[0]);
-  let lastStart = Infinity;
-  for (const [start, end] of spans) {
-    if (end > lastStart) continue; // overlaps a span already replaced
-    out = out.slice(0, start) + MARKER + out.slice(end);
-    lastStart = start;
+  // Layer 3b: replace each value given in prose, in one pass over the text (linear in its length).
+  const parts = [];
+  let done = 0;
+  for (const [start, end] of proseValueSpans(out).sort((a, b) => a[0] - b[0])) {
+    if (start < done) continue; // overlaps a span already replaced
+    parts.push(out.slice(done, start), MARKER);
+    done = end;
   }
+  if (parts.length) out = parts.join('') + out.slice(done);
   out = out
     .split('\n')
     .map((line) => {

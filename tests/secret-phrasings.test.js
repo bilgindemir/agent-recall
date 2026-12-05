@@ -82,7 +82,37 @@ const ORDINARY_PROSE = [
   '- The token GitHub issued for CI expires in March.',
   '- Password: ask the on-call engineer.',
   '- Login uses email plus password, then a TOTP code.',
+  // Added after the improvement cycle (2026-12-05) from false positives it caused in the tuning corpora
+  // (npm's source, /usr/share/doc), and from its new forms.
+  "- token_type: 'bearer' is what the auth server returns.",
+  "- GIT_ASKPASS: 'echo' disables the prompt in CI.",
+  "- The fetch credentials mode is 'include'.",
+  '- The default algorithm for private key encryption is 3DES_CBC.',
+  '- The variants of private key formats: "seed" and "both".',
+  '- Set the password to expire after 90 days.',
+  '- Reset the token to the default before the demo.',
+  '## Password Management',
+  '- Password Management is owned by the platform team.',
+  '- Credential Management: see docs/security.md.',
+  '- The service only accepts credentials "encrypted" that way.',
+  // Quoted references the prose layer must not take for values. (The assignment layer, older than #30, still
+  // flags a reference after "password:" or "api_key:"; that is recorded as a limitation, not covered here.)
+  '- Log in with password `STAGING_DB_PASSWORD` from the environment.',
+  '- The staging DB uses `STAGING_DB_PASSWORD` as its password.',
+  '- Fetch the api key `https://vault.example.com/keys/staging` at deploy time.',
 ];
+
+// Explicitly identified values (decision 3, #30): in quotes or backticks after a secret word, or as a quoted
+// assignment to a key that ends with a secret word, any composition counts, even an ordinary word.
+const EXPLICIT = [
+  ['"password `<word>`"', (w) => `- Staging DB: password \`${w}\``],
+  ['"password: \'<word>\'"', (w) => `- staging password: '${w}'`],
+  ['"password is \"<word>\""', (w) => `- The staging password is "${w}"`],
+  ['"\'<word>\' as its password"', (w) => `- The staging DB uses '${w}' as its password`],
+  ['"password changed to `<word>`"', (w) => `- The admin password was changed to \`${w}\``],
+  ['"db_password = \"<4 digits>\""', (w) => `- db_password = "${String(w.length * 1111).padStart(4, '7')}"`],
+];
+const WORDS = ['sunflower', 'harbor', 'meadow', 'velvet'];
 
 /** A fixture project and an empty plugin data folder. Every test ends with the canary search over both. */
 function setup(t) {
@@ -190,6 +220,36 @@ test('prevention: an Edit that puts a covered phrasing into an existing Memory i
     }
   }
   assert.deepEqual(tally(misses), [], 'every covered phrasing is denied in an Edit');
+  assert.deepEqual(snapshot(ctx.fx.dir), before, 'the guard wrote nothing');
+});
+
+test('prevention: an explicitly identified value is denied whatever its composition, even an ordinary word', (t) => {
+  const ctx = setup(t);
+  const before = snapshot(ctx.fx.dir);
+  const misses = [];
+  for (const word of WORDS) {
+    for (const [name, phrase] of EXPLICIT) {
+      const line = phrase(word);
+      const r = write(ctx, '.claude/recall/decisions.md', `${line}\n`);
+      if (r.status !== 2) misses.push(name);
+      else assert.match(r.stderr, /a password, token or key given a value/);
+    }
+  }
+  assert.deepEqual(tally(misses), [], 'every explicitly identified value is denied');
+  assert.deepEqual(snapshot(ctx.fx.dir), before, 'the guard wrote nothing');
+});
+
+test('prevention stays in time: a 1 MB unbroken word before a password is checked well inside the hook timeout', (t) => {
+  // Before #30 two patterns took quadratic time on a long unbroken word: a 1 MB word ran past 30 s, beyond the
+  // hook's 10 s timeout. The same value after it must still be denied, and quickly.
+  const ctx = setup(t);
+  const before = snapshot(ctx.fx.dir);
+  const [value] = valuesOf(SHAPES[0][1], 30, 1);
+  const started = Date.now();
+  const r = write(ctx, '.claude/recall/decisions.md', `- ${'a'.repeat(1024 * 1024)} staging password: ${value}\n`);
+  const elapsed = Date.now() - started;
+  assert.equal(r.status, 2, 'denied');
+  assert.ok(elapsed < 5000, `checked in ${elapsed} ms, well inside the 10 s hook timeout`);
   assert.deepEqual(snapshot(ctx.fx.dir), before, 'the guard wrote nothing');
 });
 
