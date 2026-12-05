@@ -24,6 +24,14 @@ _Avoid_: learning, gotcha, mistake
 The folders, tasks or moments a **Rule** is meant for; outside its Scope the Rule stays silent.
 _Avoid_: context, area
 
+**Subject key**:
+The name of what a **Memory** is about, such as the package manager. The project keeps one Memory per subject key; a new Memory on a kept subject updates that one.
+_Avoid_: id, slug
+
+**Authoritative entry**:
+For a **Subject key** kept more than once (for example after an interrupted move), the one Memory whose recorded who-and-when is complete and which passes its checks. Only it applies. If there isn't exactly one, none of them applies and the person is asked which is right; the file's age never decides.
+_Avoid_: latest, newest copy
+
 **End condition**:
 The event or state after which a **Rule** stops applying, such as a branch being merged.
 _Avoid_: expiry date, TTL

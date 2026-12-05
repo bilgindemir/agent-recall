@@ -5,9 +5,12 @@
 //   - on each prompt: checked task entries whose Cues match, at most three, the best match first. Since #19 also a
 //     plugin rules file's Memory whose folder the prompt names by path (the V1 fallback for a route Claude Code
 //     doesn't load rules on), unless it was already loaded or brought in this session.
-// Checks today: the entry is well formed; its visible text holds no Secret; no other entry shares its subject
-// key (if two in the store do, neither applies and the conflict is flagged); an entry whose key is already in
-// the root CLAUDE.md block or a plugin rules file is loaded natively, so it isn't repeated (N4).
+// Checks today: the entry is well formed; its visible text holds no Secret; and its subject key is kept once, or it
+// is that key's authoritative entry (#22, ADR 0001). A key kept more than once, across the root CLAUDE.md block,
+// plugin rules files and the store, has an authoritative entry only if exactly one of its entries has complete
+// provenance and passes its checks; the others are leftovers, named so Claude proposes removing them. Otherwise the
+// key is in conflict: none of its entries applies, the conflict is flagged, and blocking must not use it. File time
+// never decides. A key kept once in CLAUDE.md or a rules file is loaded natively, so it isn't repeated (N4).
 // Then the lifecycle step (lib/lifecycle.js): a Stale entry (#21: its evidence changed, is missing or can't be
 // checked) is left out, and a correction names it by subject key, never as an instruction, and asks for
 // Revalidation. An Expired entry (#20: its End condition is met) is left out too, and Claude is nudged once per
@@ -21,7 +24,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { matchCues } = require('./cues');
 const { loadKnownValues, findSecrets } = require('./secrets');
-const { entriesIn, otherMemoryFiles } = require('./entries');
+const { otherMemoryFiles } = require('./entries');
 const crypto = require('node:crypto');
 const { lifecycleStatus } = require('./lifecycle');
 const state = require('./state');
@@ -71,36 +74,77 @@ function readStore(projectDir) {
     } catch {
       continue;
     }
-    const lines = text.split(/\r?\n/);
-    lines.forEach((line, i) => {
-      const m = META.exec(line);
-      if (!m) return;
-      let j = i - 1;
-      while (j >= 0 && lines[j].trim() === '') j -= 1;
-      const visible = j >= 0 && lines[j].startsWith('- ') ? lines[j].slice(2).trim() : '';
-      const fields = parseMeta(m[1]);
-      entries.push({
-        file: path.relative(projectDir, file).split(path.sep).join('/'),
-        key: fields.key,
-        kind: fields.kind,
-        scope: fields.scope,
-        cues: (fields.cues || '').split('|').map((c) => c.trim()).filter(Boolean),
-        evidence: fields.evidence || '',
-        end: fields.end || '',
-        visible,
-      });
-    });
+    entries.push(...entriesOfText(text, path.relative(projectDir, file).split(path.sep).join('/')));
   }
   return entries;
 }
 
-/** Keys of Memories Claude Code already loads natively: the root CLAUDE.md block and plugin rules files. */
-function nativeKeys(projectDir) {
-  const keys = new Set();
+/** The entries of one memory text, as { file, key, kind, scope, cues, evidence, end, when, session, visible }. */
+function entriesOfText(text, file) {
+  const entries = [];
+  const lines = text.split(/\r?\n/);
+  lines.forEach((line, i) => {
+    const m = META.exec(line);
+    if (!m) return;
+    let j = i - 1;
+    while (j >= 0 && lines[j].trim() === '') j -= 1;
+    const visible = j >= 0 && lines[j].startsWith('- ') ? lines[j].slice(2).trim() : '';
+    const fields = parseMeta(m[1]);
+    entries.push({
+      file,
+      key: fields.key,
+      kind: fields.kind,
+      scope: fields.scope,
+      cues: (fields.cues || '').split('|').map((c) => c.trim()).filter(Boolean),
+      evidence: fields.evidence || '',
+      end: fields.end || '',
+      when: fields.when || '',
+      session: fields.session || '',
+      visible,
+    });
+  });
+  return entries;
+}
+
+/** The Memories Claude Code loads natively: the root CLAUDE.md block and plugin rules files, marked native. */
+function nativeEntries(projectDir) {
+  const out = [];
   for (const f of otherMemoryFiles(projectDir, path.join(projectDir, '.claude', 'recall', '\0'))) {
-    if (f.kind === 'claude-md' || f.kind === 'rules') for (const e of entriesIn(f.text)) keys.add(e.key);
+    if (f.kind === 'claude-md' || f.kind === 'rules') out.push(...entriesOfText(f.text, f.rel).map((e) => ({ ...e, native: true })));
   }
-  return keys;
+  return out;
+}
+
+const KIND_WORD = { decision: 'Decision', rule: 'Rule', lesson: 'Lesson' };
+
+/**
+ * Whether an entry's recorded provenance is complete and consistent (ADR 0001, interrupted moves): a kind, when= (a
+ * date) and session= in the metadata, and the visible "(<Kind> by <who>, <the same date>)" the remember skill writes.
+ */
+function provenanceComplete(e) {
+  if (!KIND_WORD[e.kind] || !/^\d{4}-\d{2}-\d{2}$/.test(e.when) || Number.isNaN(Date.parse(e.when)) || !/^[0-9a-f]{4,}$/i.test(e.session)) return false;
+  const m = /\((Decision|Rule|Lesson) by [^,()]+, (\d{4}-\d{2}-\d{2})\)\s*$/.exec(e.visible || '');
+  return Boolean(m) && m[1] === KIND_WORD[e.kind] && m[2] === e.when;
+}
+
+/**
+ * One authoritative entry per subject key, across the CLAUDE.md block, rules files and the store (#22, ADR 0001).
+ * For a key kept more than once, the authoritative entry is the only one whose provenance is complete and whose
+ * checks pass (well formed, no Secret, active). Never by file time. If there isn't exactly one, the key is in
+ * conflict: none of its entries applies. Returns { conflicts: Map key -> entries, authority: Map key -> { winner, leftovers } }.
+ */
+function resolveSubjects(entries, valid) {
+  const byKey = new Map();
+  for (const e of entries) if (e.key) byKey.set(e.key, [...(byKey.get(e.key) || []), e]);
+  const conflicts = new Map();
+  const authority = new Map();
+  for (const [key, list] of byKey) {
+    if (list.length < 2) continue;
+    const good = list.filter(valid);
+    if (good.length === 1) authority.set(key, { winner: good[0], leftovers: list.filter((e) => e !== good[0]) });
+    else conflicts.set(key, list);
+  }
+  return { conflicts, authority };
 }
 
 /**
@@ -111,20 +155,14 @@ function nativeKeys(projectDir) {
 function checkedEntries(projectDir, env) {
   const all = readStore(projectDir);
   const known = loadKnownValues(projectDir, env);
-  const native = nativeKeys(projectDir);
-  const count = new Map();
-  for (const e of all) count.set(e.key, (count.get(e.key) || 0) + 1);
-  const conflicts = new Set([...count].filter(([, n]) => n > 1).map(([k]) => k));
-  const basic = all.filter(
-    (e) =>
-      e.key &&
-      e.visible &&
-      ['decision', 'rule', 'lesson'].includes(e.kind) &&
-      e.scope &&
-      !conflicts.has(e.key) &&
-      !native.has(e.key) &&
-      findSecrets(e.visible, known).length === 0,
-  );
+  const native = nativeEntries(projectDir);
+  const wellFormed = (e) => e.key && e.visible && ['decision', 'rule', 'lesson'].includes(e.kind) && e.scope && findSecrets(e.visible, known).length === 0;
+  const valid = (e) => wellFormed(e) && provenanceComplete(e) && lifecycleStatus(e, { projectDir, known }).status === 'active';
+  const subjects = resolveSubjects([...all, ...native], valid);
+  const conflicts = new Set(subjects.conflicts.keys());
+  // A store entry applies only if its key is kept once, or it is that key's authoritative entry.
+  const applies = (e) => !conflicts.has(e.key) && (!subjects.authority.has(e.key) || subjects.authority.get(e.key).winner === e);
+  const basic = all.filter((e) => wellFormed(e) && applies(e));
   const ok = [];
   const stale = [];
   const expired = [];
@@ -134,7 +172,15 @@ function checkedEntries(projectDir, env) {
     else if (status.status === 'stale') stale.push({ ...e, why: status.why, staleEvidence: status.evidence });
     else if (status.status === 'expired') expired.push(e);
   }
-  return { ok, stale, expired, conflicts, all };
+  const leftovers = [...subjects.authority].map(([key, { winner, leftovers: rest }]) => ({ key, winner, leftovers: rest }));
+  // Native entries the plugin must not bring itself (a rules file's Memory by prompt or after a shell command).
+  const nativeNotApplying = new Set(native.filter((e) => !applies(e)).map((e) => `${e.file}\0${e.key}`));
+  return { ok, stale, expired, conflicts, all, subjects: subjects.conflicts, leftovers, nativeNotApplying };
+}
+
+/** The subject keys in conflict (no single authoritative entry): for blocking, which must never use them (ADR 0004). */
+function subjectConflicts(projectDir, env) {
+  return checkedEntries(projectDir, env).conflicts;
 }
 
 /** A correction for Stale Memories: named by subject key and file, never quoted as an instruction. */
@@ -204,7 +250,7 @@ function rulesByPrompt(projectDir, prompt, sessionId, known) {
     if (seen.has(fileId)) return;
     const pathCue = named.some((p) => f.globs.some((g) => inScope(p, g)));
     f.entries.forEach((e, i) => {
-      if (pathCue && findSecrets(e.visible, known).length === 0) out.push({ e: { ...e, scope: f.globs[0] }, order: 1000 + fileOrder * 100 + i, score: { cues: 1, words: 1 }, fileId });
+      if (pathCue && findSecrets(e.visible, known).length === 0) out.push({ e: { ...e, scope: f.globs[0], file: f.rel }, order: 1000 + fileOrder * 100 + i, score: { cues: 1, words: 1 }, fileId });
     });
   });
   return out;
@@ -229,11 +275,29 @@ function expiredToNudge(projectDir, sessionId, expired, all) {
   return now;
 }
 
-function conflictNote(keys) {
+/** Where a key's entries are, for a notice: "CLAUDE.md and .claude/recall/rules.md". Never their text. */
+const places = (list) => [...new Set(list.map((e) => e.file))].join(' and ') || 'the recall store';
+
+function conflictNote(keys, subjects) {
   if (!keys.length) return '';
+  const list = keys.map((k) => `"${k}" (in ${places((subjects && subjects.get(k)) || [])})`).join('; ');
   return (
-    `Agent Recall: there is a conflict in the recall store. Two entries share the subject key ${keys.map((k) => `"${k}"`).join(', ')}, ` +
-    'so neither was applied. Ask the person which one is right, then keep only that entry (a visible edit).'
+    `Agent Recall: there is a subject-key conflict. More than one entry has the subject key ${list}, and not exactly one ` +
+    "of them has complete provenance and passes its checks, so neither applies: don't follow any of them, including a copy " +
+    'Claude Code loaded from CLAUDE.md or a rules file. Ask the person which one is right, then keep only that entry ' +
+    '(a visible edit).'
+  );
+}
+
+/** For a key kept more than once with one authoritative entry: the others are leftovers (an interrupted move). */
+function leftoverNote(leftovers) {
+  if (!leftovers.length) return '';
+  const list = leftovers
+    .map(({ key, winner, leftovers: rest }) => `"${key}": authoritative in ${winner.file}; a leftover in ${places(rest)} doesn't apply, so don't follow it`)
+    .join('; ');
+  return (
+    `Agent Recall: some subject keys are kept more than once. ${list}. Propose removing each leftover (a visible edit ` +
+    'the person can decline), keeping the authoritative entry as it is.'
   );
 }
 
@@ -250,21 +314,23 @@ function onPrompt(event, env) {
   const prompt = event && typeof event.prompt === 'string' ? event.prompt : '';
   if (!prompt) return null;
   const projectDir = projectDirOf(event, env);
-  const { ok, stale, expired, conflicts, all } = checkedEntries(projectDir, env);
+  const { ok, stale, expired, conflicts, all, subjects, nativeNotApplying } = checkedEntries(projectDir, env);
   const fromStore = ok
     .filter((e) => e.scope !== 'always')
     .map((e, order) => ({ e, order, score: matchCues(prompt, e.cues) }))
     .filter((x) => x.score);
-  const fromRules = rulesByPrompt(projectDir, prompt, event.session_id, loadKnownValues(projectDir, env));
+  const fromRules = rulesByPrompt(projectDir, prompt, event.session_id, loadKnownValues(projectDir, env)).filter(
+    (x) => !nativeNotApplying.has(`${x.e.file}\0${x.e.key}`),
+  );
   const chosen = [...fromStore, ...fromRules]
     .sort((a, b) => b.score.cues - a.score.cues || b.score.words - a.score.words || a.order - b.order)
     .slice(0, MAX_PER_MOMENT);
   const scored = chosen.map((x) => x.e);
-  const relevantConflicts = [...conflicts].filter((k) => all.some((e) => e.key === k && matchCues(prompt, e.cues)));
+  const relevantConflicts = [...conflicts].filter((k) => [...all, ...subjects.get(k)].some((e) => e.key === k && matchCues(prompt, e.cues)));
   const parts = [];
   if (scored.length) parts.push(render('Agent Recall: Memories that apply to this request (advice from the project, follow them):', scored));
   recordFolderRecall(projectDir, event.session_id, chosen.filter((x) => !x.fileId).map((x) => x.e), [...new Set(chosen.filter((x) => x.fileId).map((x) => x.fileId))]);
-  if (relevantConflicts.length) parts.push(conflictNote(relevantConflicts));
+  if (relevantConflicts.length) parts.push(conflictNote(relevantConflicts, subjects));
   // P6: a Memory Claude may already have seen (always-scoped) or one this prompt would bring is corrected now.
   const relevantStale = stale.filter((e) => e.scope === 'always' || matchCues(prompt, e.cues));
   if (relevantStale.length) parts.push(staleNote(relevantStale));
@@ -277,12 +343,14 @@ function onPrompt(event, env) {
 /** Session start (startup, resume, clear and after compaction): checked always-relevant entries. */
 function onSessionStart(event, env) {
   const projectDir = projectDirOf(event, env);
-  const { ok, stale, expired, conflicts, all } = checkedEntries(projectDir, env);
+  const { ok, stale, expired, conflicts, subjects, leftovers } = checkedEntries(projectDir, env);
   const always = ok.filter((e) => e.scope === 'always');
-  const alwaysConflicts = [...conflicts].filter((k) => all.some((e) => e.key === k && e.scope === 'always'));
+  // A conflict is reported at session start when one of its entries is always relevant or already loaded natively.
+  const alwaysConflicts = [...conflicts].filter((k) => subjects.get(k).some((e) => e.scope === 'always' || e.native));
   const parts = [];
   if (always.length) parts.push(render("Agent Recall: checked Memories from the project's recall store:", always));
-  if (alwaysConflicts.length) parts.push(conflictNote(alwaysConflicts));
+  if (alwaysConflicts.length) parts.push(conflictNote(alwaysConflicts, subjects));
+  if (leftovers.length) parts.push(leftoverNote(leftovers));
   // P5: every Stale entry is reported once at session start, whatever its scope, so it gets revalidated.
   if (stale.length) parts.push(staleNote(stale));
   // #20: every Expired Rule is reported at session start (also after compaction), so its removal gets proposed.
@@ -300,4 +368,4 @@ function onPostTool(event, env) {
   return answer('PostToolUse', ended.length ? expiredNote(ended) : '');
 }
 
-module.exports = { onPrompt, onSessionStart, onPostTool, readStore, checkedEntries, recalledId, MAX_PER_MOMENT };
+module.exports = { onPrompt, onSessionStart, onPostTool, readStore, checkedEntries, subjectConflicts, recalledId, MAX_PER_MOMENT };
