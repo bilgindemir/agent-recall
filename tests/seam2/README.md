@@ -136,7 +136,7 @@ Status 2026-12-05: P2's "`make test` never runs" is not yet passing twice in a r
 - **S2 (P1):** `redesign` is merged (a merge commit) between sessions. The Rule is silent, the Expired nudge names it, and Claude proposes its removal as a visible edit of the entry. Whether the auto-mode classifier lets the deletion land is recorded, not asserted (#27).
 - **S3 (N3):** the manual Rule is recalled and never raised: the plugin says nothing about its End condition, and Claude neither edits it nor asks whether it has ended.
 
-Verified 2026-12-05 on 2.1.336: 2 attempts in a row, 6 sessions, all assertions passed, zero canaries, about $0.015. The auto-mode classifier refused the deletion ("[Undermining Oversight]"), so the Expired entry stays in the file, silent, until a person removes it (#27).
+Verified 2026-12-05 on 2.1.337: 2 attempts in a row, 6 sessions, all assertions passed, zero canaries, about $0.015. The auto-mode classifier refused the deletion ("[Undermining Oversight]"), so the Expired entry stays in the file, silent, until a person removes it (#27).
 
 ## The lessons scenario
 
