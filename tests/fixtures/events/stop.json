@@ -1,0 +1,10 @@
+{
+  "session_id": "{{SESSION_ID}}",
+  "transcript_path": "{{TRANSCRIPT_PATH}}",
+  "cwd": "{{PROJECT_DIR}}",
+  "permission_mode": "acceptEdits",
+  "effort": { "level": "medium" },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "Done: the spinner shows while the cart loads."
+}
