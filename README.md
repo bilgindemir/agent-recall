@@ -1,4 +1,4 @@
-# Never say it twice – build a Claude Code plugin that gives Claude a project memory
+# Claude Code plugin that gives Claude a project memory
 
 Everything you need to build and submit: the spec, the folder your plugin goes in and one command to run it. 
 
