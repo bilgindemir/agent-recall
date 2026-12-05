@@ -292,6 +292,14 @@ function runScenario(scenario, opts = {}) {
         sessions.push(runSession({ scenario, session, fx, opts, configDir, env, previous: sessions[sessions.length - 1] }));
       }
     } finally {
+      // The scenario's own teardown (stopping processes a fixture started) runs first, always, even with --keep.
+      if (scenario.teardown) {
+        try {
+          scenario.teardown(fx);
+        } catch (err) {
+          log(`  teardown failed: ${err.message}`);
+        }
+      }
       if (!opts.keep) {
         fs.rmSync(transcriptDir(configDir, fx.dir), { recursive: true, force: true });
         fx.cleanup();

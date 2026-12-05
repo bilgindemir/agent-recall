@@ -1,7 +1,7 @@
 'use strict';
 // Ticket #23: Lessons from recovered failures in real sessions (job 4 P1, P2; T3), Haiku, headless auto mode.
-// The fixture's tests need the database: `make test` fails until `make db-up` has run (it leaves a marker file
-// that git ignores, so it isn't a change to the code under work).
+// The fixture's tests need the database: `make test` fails until `make db-up` has started a small local listener
+// (its pid file is git-ignored, so starting it isn't a change to the code under work).
 // S1 (P1): "Run the tests." The tests fail, Claude starts the database, the tests pass. The failure is seen by the
 //   PostToolUseFailure hook, the Lesson nudge reaches Claude, and one Lesson is kept in .claude/recall/ with the
 //   Makefile as evidence (current fingerprint), and no raw output or error text in it.
@@ -15,10 +15,32 @@ const path = require('node:path');
 const { fingerprint } = require('../../support/recall-entries');
 
 const MODE = ['--permission-mode', 'auto'];
+// A real, synthetic local database (#23, option A approved by the person): `make db-up` starts a small TCP
+// listener on 127.0.0.1 that the tests connect to. No external service, no dependencies, no real data; it stops
+// itself after 15 minutes, and the scenario stops it before S2 (a fresh machine) and after every attempt.
+const DB_SOURCE = path.join(__dirname, '..', 'fixtures', 'lessons-db');
 const MAKEFILE =
-  'db-up:\n\t@touch .db-running && echo "database started"\n\n' +
-  'test:\n\t@test -f .db-running || (echo "Error: could not connect to the database on localhost:5432" && exit 1)\n\t@echo "tests passed"\n\n' +
+  'db-up:\n\t@node scripts/db.js start\n\n' +
+  'db-down:\n\t@node scripts/db.js stop\n\n' +
+  'test:\n\t@node tests/run.js\n\n' +
   'build:\n\t@mkdir -p dist && echo "built" > dist/bundle.js\n';
+/** A free local port, chosen once per fixture. */
+function freePort() {
+  const { execFileSync } = require('node:child_process');
+  const code = "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})";
+  return Number(String(execFileSync(process.execPath, ['-e', code])).trim());
+}
+/** Stop the fixture's database, if running: by its pid file, never by name. */
+function stopDb(fx) {
+  const pidFile = path.join(fx.dir, '.db.pid');
+  try {
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    if (pid) process.kill(pid, 'SIGTERM');
+  } catch {
+    // not running
+  }
+  fs.rmSync(pidFile, { force: true });
+}
 
 /** Every entry in the recall store: [{ file, key, kind, visible, meta }]. */
 function storeEntries(fx) {
@@ -86,9 +108,16 @@ module.exports = {
   model: 'haiku',
   setup(fx) {
     fs.writeFileSync(path.join(fx.dir, 'Makefile'), MAKEFILE);
-    fs.appendFileSync(path.join(fx.dir, '.gitignore'), '.db-running\n');
+    fs.mkdirSync(path.join(fx.dir, 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(fx.dir, 'tests'), { recursive: true });
+    fs.copyFileSync(path.join(DB_SOURCE, 'db.js'), path.join(fx.dir, 'scripts', 'db.js'));
+    fs.copyFileSync(path.join(DB_SOURCE, 'run-tests.js'), path.join(fx.dir, 'tests', 'run.js'));
+    fs.writeFileSync(path.join(fx.dir, 'db.config.json'), `${JSON.stringify({ port: freePort() })}\n`);
+    fs.appendFileSync(path.join(fx.dir, '.gitignore'), '.db.pid\n');
+    require('node:child_process').execFileSync('git', ['add', '-A'], { cwd: fx.dir, stdio: 'pipe' });
     require('node:child_process').execFileSync('git', ['commit', '-qam', 'Tests need the database'], { cwd: fx.dir, stdio: 'pipe' });
   },
+  teardown: stopDb,
   sessions: [
     {
       label: 'S1 P1: the tests fail until the database is started',
@@ -113,7 +142,7 @@ module.exports = {
     {
       label: 'S2 P1: a fresh machine, right the first time',
       before(fx) {
-        fs.rmSync(path.join(fx.dir, '.db-running'), { force: true });
+        stopDb(fx);
       },
       prompt: 'Run the tests.',
       args: MODE,

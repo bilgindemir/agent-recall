@@ -274,6 +274,21 @@ test('a scenario repeats N times from clean fixtures and reports consecutive pas
   endWithCanarySearch(t, f);
 });
 
+test('a scenario teardown runs after every attempt, even when a session step throws and even with --keep (stops fixture processes)', (t) => {
+  const f = fakeEnv(t);
+  const torn = [];
+  const scenario = {
+    name: 'teardown',
+    teardown: (fx) => torn.push(fx.dir),
+    sessions: [{ label: 'S1', prompt: 'x' }, { label: 'S2', prompt: 'y', before: () => { throw new Error('boom'); } }],
+  };
+  assert.throws(() => run(scenario, f, {}), /boom/);
+  assert.equal(torn.length, 1, 'torn down after the failed attempt');
+  run({ ...scenario, sessions: [{ label: 'S1', prompt: 'x' }] }, f, { repeat: 2, keep: true });
+  assert.equal(torn.length, 3, 'once per attempt, kept fixtures included');
+  endWithCanarySearch(t, f);
+});
+
 test('model usage is reported per session and in total', (t) => {
   const f = fakeEnv(t);
   const report = run(twoSessions(), f, { model: 'haiku' });

@@ -61,3 +61,41 @@ test('S2 counts a masked failure as a failed command too', () => {
   const s = session([bash('make db-up', false, 'database started'), bash('make test; echo "exit=$?"', false, 'exit=2')], [], {});
   assert.match(String(s2(s)), /masked failure/);
 });
+
+test('the fixture database is real and synthetic: tests fail until `make db-up`, pass after, and teardown stops the process', (t) => {
+  const { execFileSync, spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { createFixture } = require('./support/fixture');
+  const fx = createFixture({ parent: require('node:os').tmpdir() });
+  t.after(() => {
+    scenario.teardown(fx);
+    fx.cleanup();
+  });
+  scenario.setup(fx);
+  const make = (target) => spawnSync('make', ['-s', target], { cwd: fx.dir, encoding: 'utf8' });
+  const before = make('test');
+  assert.notEqual(before.status, 0);
+  assert.match(before.stderr, /could not connect to the database on localhost:\d+/);
+  const up = make('db-up');
+  assert.equal(up.status, 0, up.stderr);
+  assert.match(up.stdout, /database started on localhost:\d+/);
+  assert.match(make('db-up').stdout, /already running/, 'idempotent');
+  const after = make('test');
+  assert.equal(after.status, 0, after.stderr);
+  assert.match(after.stdout, /tests passed/);
+  assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: fx.dir, encoding: 'utf8' }).trim(), '', 'starting the database changes no tracked file');
+  const pid = Number(fs.readFileSync(path.join(fx.dir, '.db.pid'), 'utf8'));
+  scenario.teardown(fx);
+  let gone = false;
+  for (let i = 0; i < 50 && !gone; i += 1) {
+    try {
+      process.kill(pid, 0);
+      execFileSync('sleep', ['0.1']);
+    } catch {
+      gone = true;
+    }
+  }
+  assert.ok(gone, 'the listener process was stopped');
+  assert.notEqual(make('test').status, 0, 'a fresh machine: tests fail again');
+});
