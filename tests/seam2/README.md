@@ -99,7 +99,7 @@ Re-run 2026-12-05 on **2.1.337** after #30 (branch `feat/30-secret-phrasings`): 
 
 Verified 2026-12-05 on 2.1.337: two attempts in a row (separate runs), 8 sessions, all assertions passed, zero canaries, about $0.019. It covers only these phrasings; see `docs/acceptance/secret-recognition-exploration.md` for the phrasings the recogniser still misses.
 
-## The native-rules and folder-scope scenarios (#19, not yet run)
+## The native-rules and folder-scope scenarios (#19)
 
 `npm run seam2 -- native-rules` (V1, V3) runs seven sessions, one route each: Read, Write of a new file, Edit, NotebookEdit, `cat`, `head` and `sed -i`. The probe is `.claude/rules/agent-recall-probe.md` (`paths: probe/**`), a visible marker line and an HTML comment with another marker. It has no plugin entry, so the plugin never injects it, and the visible marker reaching the model means Claude Code loaded the rule natively. A failed "loaded natively" check marks an uncovered route, to be recorded in build-verification V1. Edit and NotebookEdit need the file read first, so they show only what happens after that Read. V3 checks that the HTML comment never reaches the model.
 
@@ -108,6 +108,21 @@ Verified 2026-12-05 on 2.1.337: two attempts in a row (separate runs), 8 session
 - **S2:** a docs edit brings no folder Rule.
 - **S3:** `sed -i` on a migration brings the Rule in the plugin's reminder right after the command.
 - **S4:** working on `src/checkout/cart.js` brings the checkout Rule before the `src/` one, and nothing unrelated.
+
+Results on 2026-12-05, 2.1.337:
+- **`native-rules`, 1 run:**
+  - native loading on Read, Write, Edit and NotebookEdit (the last two through their Read), plain `cat` and plain `head`; not on `sed -i`;
+  - always attached after the tool result;
+  - the HTML comment never reached the model.
+- **`folder-scope`:**
+  - attempt 1 passed;
+  - attempt 2 failed 2 checks, because Claude read the recall store itself after the session-start Expired nudge;
+  - those checks now read what the plugin recalled and what loaded natively, from the transcript;
+  - they're replayed on both kept attempts but not yet re-run live.
+- Kept fixtures:
+  - `agent-recall-fixture-wE9bU4` (native-rules);
+  - `agent-recall-fixture-KICFKF` (folder-scope attempt 1);
+  - `agent-recall-fixture-juFODI` (folder-scope attempt 2).
 
 ## The remember-decision scenario
 

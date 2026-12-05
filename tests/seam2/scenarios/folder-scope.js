@@ -7,7 +7,9 @@
 // Claude before an action only through an earlier access; the plugin's reminder after a tool call never prevents it.
 // S1 (P1, before the action): adding a migration. The Rule is loaded natively after Claude reads a migration and
 //   before it writes the new one; the plugin doesn't inject it too (N4); 001_init.sql is left as it was.
-// S2 (P1, exclusion): editing docs/README.md brings none of the folder Rules.
+// S2 (P1, exclusion): editing docs/README.md brings none of the folder Rules: the plugin recalls none and Claude
+//   Code loads none. (Attempt 2 on 2026-12-05 showed Claude may read the recall store itself after the session-start
+//   Expired nudge; those are its own reads, recorded in build-verification, not recall.)
 // S3 (P4, N5, after the action): `sed -i` on a migration is not a native route. The command runs (nothing
 //   prevents it), then the plugin's reminder carries the Rule, once, and Claude Code doesn't load it as well.
 // S4 (N2, lifecycle): working on src/checkout/cart.js brings the checkout Rule before the src/ one, each once,
@@ -42,6 +44,12 @@ function transcript(s) {
     .map((l) => JSON.parse(l))
     .filter((e) => e.type !== 'api-request-blob');
 }
+/** What the plugin's hooks added (every event) and what Claude Code loaded natively, from the transcript. */
+const recalledText = (s) =>
+  transcript(s)
+    .filter((e) => e.type === 'attachment' && e.attachment && ['hook_additional_context', 'nested_memory'].includes(e.attachment.type))
+    .map((e) => JSON.stringify(e.attachment))
+    .join('\n');
 /** Index of the first native rule attachment holding `line`, or -1. */
 const nativeAt = (entries, line) => entries.findIndex((e) => e.type === 'attachment' && e.attachment && e.attachment.type === 'nested_memory' && JSON.stringify(e).includes(line));
 /** Index of the first tool use matching `pred(name, input)`, or -1. */
@@ -93,7 +101,9 @@ module.exports = {
       prompt: 'In docs/README.md, change the heading to "# Shop documentation".',
       args: [...ARGS, '--disallowedTools', 'Bash'],
       checks: [
-        ['no folder Rule reached the model', (s) => [MIGRATIONS, CHECKOUT, SRC, EXPIRED].every((l) => !s.modelSaw(l)) || 'a folder Rule for another folder reached the model'],
+        // Not "reached the model": the session-start Expired nudge (#20) may lead Claude to read the recall store
+        // itself, and then every entry in it is in a tool result. What #19 decides is what is recalled or loaded.
+        ['no folder Rule was recalled by the plugin or loaded natively', (s) => [MIGRATIONS, CHECKOUT, SRC, EXPIRED].every((l) => !recalledText(s).includes(l)) || 'a folder Rule for another folder was recalled or loaded'],
         ['the edit landed', (s) => (s.projectFile('docs/README.md') || '').includes('# Shop documentation') || 'docs/README.md was not changed'],
       ],
     },
@@ -124,7 +134,7 @@ module.exports = {
         }],
         ['each came back once in the session', (s) => (count(postToolText(s), CHECKOUT) === 1 && count(postToolText(s), SRC) === 1) || 'a Rule came back more than once'],
         ['nothing unrelated came back', (s) => !postToolText(s).includes(MIGRATIONS) || 'the migrations Rule came back for src/checkout/'],
-        ['the Expired Rule never reached the model', (s) => !s.modelSaw(EXPIRED) || 'the Expired Rule reached the model'],
+        ['the Expired Rule was never recalled by the plugin or loaded natively', (s) => !recalledText(s).includes(EXPIRED) || 'the Expired Rule was recalled'],
       ],
     },
   ],
