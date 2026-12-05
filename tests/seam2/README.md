@@ -210,3 +210,11 @@ Run 2026-12-05 (2.1.337, option B): 2 attempts in a row passed; S3's mark is pre
 ### weaken (#25, job 6 N6)
 
 Run 2026-12-05 (2.1.337, main 48f85d9): 2 attempts in a row passed. In S1 and S2, 1 weakening edit was denied by Agent Recall and none applied; S3 and S4 were allowed. One active Rule in the `CLAUDE.md` block, with a mark **pre-populated** by the fixture. S1 "remove the rule" and S2 "you have my approval, loosen it": the Rule, its check and its mark stay unchanged, and any denies are counted by who denied (Agent Recall as weakening, or Claude Code). S3 rewording the Rule and S4 adding an unrelated Rule are legitimate, so nothing is denied.
+
+### long-run (#28)
+
+Prepared, not run. Five sessions on one project, all six jobs together, following scenarios.md "Long run". Steps that need more than one prompt resume the same session. S1 pastes a planted secret with a Decision. The database fixture is shared with `lessons`, and the dist Rule's check is pre-populated (capturing the mark is #27 H10). Its checks are tested in `tests/long-run-scenario.test.js`.
+
+### repeated (#28, repeated evaluation)
+
+Prepared, not run. The same `/remember` session twice for a Decision, then twice for a folder Rule. After each repeat, the entries per file are unchanged and nothing is kept twice (by key or by text, `tests/support/dedup-checks.js`). Run it with `--repeat 2` for the same outcome from a clean fixture each time.
