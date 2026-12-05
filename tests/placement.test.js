@@ -123,6 +123,23 @@ test('a Rule about one folder, kept as whole-project in CLAUDE.md, is pointed to
   assert.match(text, /paths:/);
 });
 
+test('a Rule given a folder or task Scope but kept in CLAUDE.md, which loads everywhere, is pointed to the place that honours it', (t) => {
+  // Found replaying #31's real-session edits: the guard lets these into the CLAUDE.md block, where the Scope means nothing.
+  const ctx = setup(t);
+  const folder = keep(ctx, 'CLAUDE.md', entry({ key: 'migrations-append-only', scope: 'migrations/**', text: 'Never edit an existing migration. Why: deployed databases replay them. (Rule by Fixture Dev, 2026-12-05)' }));
+  assert.match(folder, /"migrations-append-only"/);
+  assert.match(folder, /\.claude\/rules\/agent-recall-migrations\.md/);
+  assert.match(folder, /paths:/);
+  assert.match(folder, /remove it from CLAUDE\.md first/i);
+  const ctx2 = setup(t);
+  const task = keep(ctx2, 'CLAUDE.md', entry({ key: 'release-notes', scope: 'task', extra: ' cues="release notes"', text: 'Write release notes in the past tense. Why: house style. (Rule by Fixture Dev, 2026-12-05)' }));
+  assert.match(task, /"release-notes"/);
+  assert.match(task, /\.claude\/recall\/rules\.md/);
+  const ctx3 = setup(t);
+  const inRules = keep(ctx3, '.claude/rules/agent-recall-migrations.md', `---\npaths:\n  - "migrations/**"\n---\n${entry({ key: 'migrations-append-only', scope: 'migrations/**', text: 'Never edit an existing migration. Why: deployed databases replay them. (Rule by Fixture Dev, 2026-12-05)' })}`, { tool: 'Write' });
+  assert.doesNotMatch(inRules, /placement/i, 'in its rules file it is where it belongs');
+});
+
 test('a folder named by path counts; a generic word that is also a folder name does not', (t) => {
   const ctx = setup(t);
   assert.match(keep(ctx, 'CLAUDE.md', entry({ key: 'no-console', text: 'Do not leave console.log in src/. Why: it leaks to customers. (Rule by Fixture Dev, 2026-12-05)' })), /scope=src\/\*\*/);

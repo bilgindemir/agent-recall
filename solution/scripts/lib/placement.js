@@ -9,6 +9,8 @@
 //     folder's own name (not a generic one like "tests" or "src"), belongs to that folder: scope=<folder>/**.
 //   - correction: when the session's latest prompt corrected a project fact (capture's correction signal, also
 //     after /remember), the Memory is one Lesson in .claude/recall/lessons.md, not a Decision or Rule.
+//   - scope in CLAUDE.md: an entry given a folder or task Scope but kept in the CLAUDE.md block, which loads in every
+//     session, so the Scope means nothing there: it goes where its Scope is honoured.
 // The answer is advice next to the tool result (PostToolUse): nothing is blocked, and the fix is Claude's visible
 // edit the person can decline. It names entries by subject key and quotes only the command or path it found.
 
@@ -112,6 +114,7 @@ function adviceFor(projectDir, loc, e, cmds, known, correction) {
   }
   const evidence = evidenceOf(projectDir, visible, cmds);
   const hasEvidence = /\sevidence=/.test(e.meta);
+  const before = notes.length;
   if (evidence.length && !hasEvidence) {
     const fields = evidence.map((x) => ({ x, fp: currentFingerprint(projectDir, x.path, known) })).filter((y) => y.fp.ok);
     if (fields.length) {
@@ -123,6 +126,16 @@ function adviceFor(projectDir, loc, e, cmds, known, correction) {
           : `it rests on ${names}, which can change, and ${PLACE[loc.kind]} is never checked. Remove it from ${PLACE[loc.kind]} first, then add it to .claude/recall/${correction ? 'lessons' : `${kind || 'rule'}s`}.md with ${ev} (and scope=task with Cues, or scope=always)`,
       );
     }
+  }
+  if (loc.kind === 'claude-md' && scope && scope !== 'always' && notes.length === 0 && before === 0) {
+    const glob = scope.replace(/^"|"$/g, '');
+    const topic = glob.split('/').filter((seg) => seg && !/[*?{[]/.test(seg)).join('-').toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+    notes.push(
+      `it has scope=${glob}, but CLAUDE.md loads in every session, so that Scope is ignored and it applies everywhere. Remove it from CLAUDE.md first, then ` +
+        (glob === 'task'
+          ? `add it to .claude/recall/${kind || 'rule'}s.md, where its Cues are checked`
+          : `add it to .claude/rules/agent-recall-${topic || 'topic'}.md with paths: ["${glob}"] in its frontmatter (or to .claude/recall/ if it has an End condition)`),
+    );
   }
   if (kind === 'rule' && scope === 'always' && !correction) {
     const folder = folderOf(projectDir, visible);
