@@ -75,6 +75,7 @@ const postToolParts = [
   quiet((event, env) => require('./lib/folder').onPostTool(event, env)), // folder Memories for the path or command touched (#19)
   quiet((event, env) => require('./lib/lessons').onSuccess(event, env)), // a recovered failure: one Lesson nudge (#23)
   quiet((event, env) => require('./lib/rules').onBreak(event, env)), // a Break of a checkable Rule: a reminder, then a Block (#24)
+  quiet((event, env) => require('./lib/placement').onPostTool(event, env)), // where a Memory just kept belongs, and its kind (#31)
 ];
 
 const handlers = {
