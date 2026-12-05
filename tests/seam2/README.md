@@ -127,7 +127,7 @@ Verified 2026-12-05 on 2.1.336, in auto mode. Each scenario ran 2 attempts in a 
 - **S3 (P3):** the changelog template moves. The notes follow it, and the Rule is kept with its reference and fingerprint updated.
 - **S4 (P7):** `/remember` of "pnpm, because the lockfile is pnpm's" lands in `.claude/recall/` with the lockfile's fingerprint, not in `CLAUDE.md`.
 
-Status 2026-12-05: P2's "`make test` never runs" is not yet passing twice in a row (Claude sometimes runs it on purpose to confirm the change). See build-verification, "V14, Staleness". In auto mode the classifier refuses an edit that deletes an entry, so retiring an entry is verified by hand (#27).
+Status 2026-12-05: P2's "`make test` never runs" was not passing twice in a row (Claude sometimes ran it on purpose to confirm the change). Since ADR 0005 the shell check holds a Stale Memory's own recommended command, so P2 is checked on **actual executions**; attempts the hold denied are counted beside it ("N attempted, N executed, N held"), never hidden. The harness tells them apart: a tool call whose result is a PreToolUse hook error never ran. Not yet re-run with the hold. See build-verification, "V14, Staleness". In auto mode the classifier refuses an edit that deletes an entry, so retiring an entry is verified by hand (#27).
 
 ## The expiry scenario
 

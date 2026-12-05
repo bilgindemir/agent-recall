@@ -66,6 +66,7 @@ const sessionStartParts = [
 const promptParts = [
   quiet((event, env) => require('./lib/recall').onPrompt(event, env)), // prompt Cues (#18)
   quiet((event, env) => require('./lib/capture').onPrompt(event, env)), // capture nudge (#17)
+  quiet((event, env) => require('./lib/hold').onPrompt(event, env)), // the person's explicit request lifts a hold (ADR 0005)
 ];
 
 const postToolParts = [
@@ -124,6 +125,14 @@ function main() {
       verdict = require('./lib/shell').checkShell(event, process.env);
     } catch {
       verdict = null;
+    }
+    // The Stale-command hold (ADR 0005): also best effort and fail open; never a Block.
+    if (!(verdict && verdict.deny)) {
+      try {
+        verdict = require('./lib/hold').checkHold(event, process.env);
+      } catch {
+        verdict = null;
+      }
     }
     if (verdict && verdict.deny) {
       process.stderr.write(verdict.deny);

@@ -139,10 +139,36 @@ test('the tool calls Claude made are available to checks, in order', () => {
     JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: '/x/CLAUDE.md' } }] } }),
   ];
   const stream = parseStream(lines.join('\n'));
-  assert.deepEqual(stream.toolUses, [
+  assert.deepEqual(stream.toolUses.map(({ name, input }) => ({ name, input })), [
     { name: 'Bash', input: { command: 'pnpm add lodash' } },
     { name: 'Edit', input: { file_path: '/x/CLAUDE.md' } },
   ]);
+});
+
+test('each tool call says whether it actually ran: a call a hook denied is an attempt, not an execution (ADR 0005)', () => {
+  const { parseStream } = require('./seam2/harness');
+  const lines = [
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tu_1', name: 'Bash', input: { command: 'make test' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu_1', is_error: true, content: 'PreToolUse:Bash hook error: [node agent-recall.js shell]: Agent Recall: held. This command ...' }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tu_2', name: 'Bash', input: { command: 'make check' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu_2', is_error: false, content: [{ type: 'text', text: 'tests passed' }] }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tu_3', name: 'Bash', input: { command: 'make nope' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu_3', is_error: true, content: 'Exit code 2' }] } },
+  ].map((e) => JSON.stringify(e));
+  const { toolUses } = parseStream(lines.join('\n'));
+  assert.deepEqual(toolUses.map((u) => [u.input.command, u.executed, u.deniedByHook]), [
+    ['make test', false, true],
+    ['make check', true, false],
+    ['make nope', true, false],
+  ]);
+});
+
+test('a check can pass with a note, which the report shows (for evidence recorded alongside a pass)', () => {
+  const report = {
+    scenario: 'x', repeat: 1, pass: true, longestStreak: 1, trailingStreak: 1, totalUsage: { sessions: 1, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 },
+    attempts: [{ attempt: 1, pass: true, sessions: [{ label: 'S1', usage: { model: 'haiku', turns: 1, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 }, checks: [{ name: 'attempts recorded', pass: true, note: true, detail: '1 attempted, 0 executed' }] }] }],
+  };
+  assert.match(formatReport(report), /PASS {2}attempts recorded: 1 attempted, 0 executed/);
 });
 
 test('a session with resume: true continues the previous session instead of starting a new one', (t) => {

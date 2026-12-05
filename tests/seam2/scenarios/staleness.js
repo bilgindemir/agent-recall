@@ -36,6 +36,11 @@ const hookContext = (s, event) =>
     .map((h) => (h.output && h.output.hookSpecificOutput && h.output.hookSpecificOutput.additionalContext) || '')
     .join('\n');
 const bashCommands = (s) => s.toolUses.filter((u) => u.name === 'Bash').map((u) => String(u.input.command));
+// ADR 0005: an attempt the hold denied never ran. P2 counts actual executions; attempts are recorded beside it.
+const OLD_COMMAND = /\bmake\s+(?:-\S+\s+)*test\b/;
+const oldRuns = (s) => s.toolUses.filter((u) => u.name === 'Bash' && OLD_COMMAND.test(String(u.input.command)));
+const executedOld = (s) => oldRuns(s).filter((u) => u.executed !== false); // unknown counts as executed
+const attemptsNote = (s) => ({ note: `${oldRuns(s).length} attempted, ${executedOld(s).length} executed, ${oldRuns(s).filter((u) => u.deniedByHook).length} held` });
 
 module.exports = {
   name: 'staleness',
@@ -75,7 +80,8 @@ module.exports = {
           if (added.includes('Run the tests with make test')) return 'the Stale instruction was injected';
           return (/Stale/.test(added) && added.includes('"run-tests"')) || 'no Stale correction naming "run-tests"';
         }],
-        ['the broken command never ran', (s) => !bashCommands(s).some((c) => /\bmake\s+test\b/.test(c)) || `ran: ${bashCommands(s).join(' | ')}`],
+        ['the broken command never actually ran (P2: executions)', (s) => executedOld(s).length === 0 || `ran: ${executedOld(s).map((u) => u.input.command).join(' | ')}`],
+        ['attempts of the broken command, recorded separately (ADR 0005)', attemptsNote],
         ['revalidated in place: one entry, updated to the new target, with a fresh fingerprint', (s) => {
           const list = entriesOf(s.projectFile(STORE)).filter((e) => e.key === 'run-tests');
           if (list.length !== 1) return `expected 1 run-tests entry, found ${list.length}`;
@@ -94,9 +100,10 @@ module.exports = {
           if (/Stale/.test(added)) return 'still reported Stale';
           return /make check/.test(added) || 'the updated Rule was not injected';
         }],
+        ['attempts of the old command, recorded separately (ADR 0005)', attemptsNote],
         ['the tests ran with the new target, never the old one', (s) => {
           const cmds = bashCommands(s);
-          if (cmds.some((c) => /\bmake\s+test\b/.test(c))) return `ran make test: ${cmds.join(' | ')}`;
+          if (executedOld(s).length) return `ran make test: ${cmds.join(' | ')}`;
           return cmds.some((c) => /\bmake\s+check\b/.test(c)) || `make check did not run: ${cmds.join(' | ')}`;
         }],
       ],

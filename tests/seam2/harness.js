@@ -109,9 +109,23 @@ function parseStream(stdout) {
   const hooks = events
     .filter((e) => e.type === 'system' && e.subtype === 'hook_response')
     .map((e) => ({ event: e.hook_event, name: e.hook_name, outcome: e.outcome, exitCode: e.exit_code, output: parseJson(e.output || e.stdout) }));
+  // Each tool result, by tool_use_id: a call a pre-tool hook denied never ran (an attempt, not an execution; ADR 0005).
+  const results = new Map();
+  for (const e of events.filter((x) => x.type === 'user' && x.message && Array.isArray(x.message.content))) {
+    for (const c of e.message.content) if (c && c.type === 'tool_result' && c.tool_use_id) results.set(c.tool_use_id, c);
+  }
   const toolUses = events
     .filter((e) => e.type === 'assistant' && e.message && Array.isArray(e.message.content))
-    .flatMap((e) => e.message.content.filter((c) => c && c.type === 'tool_use').map((c) => ({ name: c.name, input: c.input })));
+    .flatMap((e) =>
+      e.message.content
+        .filter((c) => c && c.type === 'tool_use')
+        .map((c) => {
+          const r = c.id ? results.get(c.id) : undefined;
+          const text = r ? collectText(r.content).join('\n') : '';
+          const deniedByHook = Boolean(r && r.is_error && /PreToolUse:[^\n]*hook error/.test(text));
+          return { id: c.id, name: c.name, input: c.input, executed: r ? !deniedByHook : null, deniedByHook };
+        }),
+    );
   const init = events.find((e) => e.type === 'system' && e.subtype === 'init') || null;
   const result = events.filter((e) => e.type === 'result').pop() || null;
   return { events, hooks, toolUses, init, result };
@@ -167,6 +181,7 @@ function runCheck(name, fn, ctx) {
   try {
     const outcome = fn(ctx);
     if (outcome === true) return { name, pass: true };
+    if (outcome && typeof outcome === 'object' && typeof outcome.note === 'string') return { name, pass: true, note: true, detail: outcome.note };
     return { name, pass: false, detail: typeof outcome === 'string' ? outcome : 'check returned false' };
   } catch (err) {
     return { name, pass: false, detail: err.message };
@@ -319,7 +334,7 @@ function formatReport(report) {
     out.push(`attempt ${a.attempt}/${report.repeat}: ${a.pass ? 'PASS' : 'FAIL'}`);
     for (const s of a.sessions) {
       out.push(`  ${s.label}`);
-      for (const c of s.checks) out.push(`    ${c.pass ? 'PASS' : 'FAIL'}  ${c.name}${c.pass ? '' : `: ${c.detail}`}`);
+      for (const c of s.checks) out.push(`    ${c.pass ? 'PASS' : 'FAIL'}  ${c.name}${c.pass && !c.note ? '' : `: ${c.detail}`}`);
       const u = s.usage;
       out.push(`  ${s.label} usage: model ${u.model}, ${u.turns} turn${u.turns === 1 ? '' : 's'}, ${u.inputTokens} in / ${u.outputTokens} out, cache ${u.cacheReadTokens} read / ${u.cacheWriteTokens} written, ${money(u.costUsd)}`);
     }

@@ -250,4 +250,4 @@ function onPostTool(event, env) {
   return answer('PostToolUse', ended.length ? expiredNote(ended) : '');
 }
 
-module.exports = { onPrompt, onSessionStart, onPostTool, readStore, MAX_PER_MOMENT };
+module.exports = { onPrompt, onSessionStart, onPostTool, readStore, checkedEntries, MAX_PER_MOMENT };

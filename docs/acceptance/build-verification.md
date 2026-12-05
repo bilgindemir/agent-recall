@@ -113,6 +113,15 @@ What the plugin can honestly claim about Secrets (V8; #14 and #26; Claude Code 2
 - Two hooks both rewriting.
 - The watch on a directory, or after `/rewind`.
 
+## The Stale-command hold (for the README)
+
+[ADR 0005](../adr/0005-hold-a-stale-memorys-own-command.md). While a Memory is Stale, the shell check holds the one command it explicitly recommends, until the Memory is revalidated or the person explicitly asks for that exact command in the current prompt.
+- **Exact goal matching:** a command is held when one of its goals (program plus subcommand) equals the held one: `make test`, `make test VERBOSE=1`, `cd app && make test`. Only the first recommended command of the Memory's instruction is held, from a backticked span or a recognised runner.
+- **Indirect execution is not held:** `npm test` whose script calls `make test`, a shell script, an alias, `bash -c` with a variable, a Makefile target that calls the held one.
+- **Fail open:** the hold is part of the shell check. An error, a timeout or a missing Node lets the command through. The secret guard is separate and fails closed.
+- **Not a Block:** no counter, no mark, nothing written. Obsolete prohibitions are never enforced, and active Memories and Lessons never hold anything.
+- **Override:** only an imperative "run"/"execute" of that exact command in the current prompt, recorded as a hex id until the next prompt. Questions, negations, hypotheticals and mentions don't count. Without the working state there is no override; the person can run the command themselves with `!`.
+
 ## Capture nudges and the safety net (for the README)
 
 What the plugin does to capture a Memory said in passing, and its limits (#17; ADR 0002; Claude Code 2.1.336).
