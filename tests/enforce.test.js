@@ -298,3 +298,33 @@ test('a malformed check or mark is refused when the entry is written, naming the
   const md = `# Shop\n\n${BEGIN}\n${distRule('block=2026-12-05')}${END}\n`;
   assert.equal(guardDeny(writeEntry(ctx, 'CLAUDE.md', md)), '', 'a checkable Rule may live in the CLAUDE.md block (ADR 0006)');
 });
+
+// ---------------------------------------------------------------- subject-key conflicts, as #22 decides them
+
+test('with #22: a key kept twice with one authoritative entry blocks from that entry only; its leftover never blocks', (t) => {
+  const ctx = setup(t);
+  // The CLAUDE.md copy lacks complete provenance (no who and date in the visible line): a leftover of a move.
+  const leftover = distRule('block=2026-12-01').replace(' (Rule by Fixture Dev, 2026-12-04)', '');
+  claudeMd(ctx, leftover.replace('check=write:dist/**', 'check=write:src/**'));
+  store(ctx, distRule('block=2026-12-01'));
+  assert.ok(denied(preWrite(ctx, 'dist/bundle.js')), 'the authoritative store entry blocks');
+  assert.ok(noObjection(preWrite(ctx, 'src/index.js')), 'the leftover\'s own check never blocks');
+});
+
+test('with #22: two complete entries for one key are a conflict, and neither blocks nor reminds, wherever they live', (t) => {
+  const ctx = setup(t);
+  claudeMd(ctx, distRule());
+  store(ctx, distRule('block=2026-12-01'));
+  assert.ok(!reminded(wrote(ctx, 'dist/bundle.js')));
+  assert.ok(noObjection(preWrite(ctx, 'dist/bundle.js')));
+});
+
+test('a Stale or Expired copy never gives a key blocking authority, and never blocks itself', (t) => {
+  const ctx = setup(t);
+  const fp = fingerprint(fs.readFileSync(abs(ctx, 'Makefile')));
+  store(ctx, distRule(`evidence=Makefile#${fp} block=2026-12-01`), forceRule('end=date:2020-01-01 block=2026-12-01'));
+  fs.appendFileSync(abs(ctx, 'Makefile'), '\nclean:\n\t@rm -rf dist\n'); // dist-generated is Stale now
+  assert.ok(noObjection(preWrite(ctx, 'dist/bundle.js')), 'Stale: no Block');
+  assert.ok(noObjection(preBash(ctx, 'git push --force')), 'Expired: no Block');
+  assert.ok(!reminded(wrote(ctx, 'dist/bundle.js')) && !reminded(ran(ctx, 'git push --force')), 'and no reminder');
+});

@@ -63,12 +63,17 @@ function allEntries(projectDir) {
 /** The active, checkable Rules, each with its id (hex of where it lives, its key and its check). */
 function activeRules(projectDir, env) {
   const all = allEntries(projectDir);
+  // Subject keys as #22 decides them (ADR 0001, ADR 0004): a key with no single authoritative entry is a conflict and
+  // never blocks; for a key kept more than once with one authoritative entry, only that entry can block.
+  const { conflicts, leftovers } = require('./recall').checkedEntries(projectDir, env);
+  const winnerOf = new Map(leftovers.map((l) => [l.key, l.winner && l.winner.file]));
   const count = new Map();
   for (const e of all) count.set(e.key, (count.get(e.key) || 0) + 1);
   const known = loadKnownValues(projectDir, env);
   const rules = [];
   for (const e of all) {
-    if (e.kind !== 'rule' || !e.check || !e.visible || count.get(e.key) !== 1) continue;
+    if (e.kind !== 'rule' || !e.check || !e.visible || conflicts.has(e.key)) continue;
+    if (count.get(e.key) > 1 && winnerOf.get(e.key) !== e.file) continue; // a leftover, or no authority known
     if (findSecrets(e.visible, known).length) continue;
     if (lifecycleStatus(e, { projectDir, known }).status !== 'active') continue;
     rules.push({ ...e, id: hex(`${e.file}\0${e.key}\0${e.check.text}`) });
