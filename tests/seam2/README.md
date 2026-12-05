@@ -180,7 +180,7 @@ Status 2026-12-05: P2's "`make test` never runs" was not passing twice in a row 
 
 Verified 2026-12-05 on 2.1.337: 2 attempts in a row, 6 sessions, all assertions passed, zero canaries, about $0.015. The auto-mode classifier refused the deletion ("[Undermining Oversight]"), so the Expired entry stays in the file, silent, until a person removes it (#27).
 
-## The clean-files scenario (#22, not yet run)
+## The clean-files scenario (#22)
 
 `npm run seam2 -- clean-files --repeat 2` (job 5 P2 and size, Haiku, headless **auto** mode, so an edit under `.claude/` can land) runs three sessions on a fixture with the person's own `CLAUDE.md` text:
 - **S1:** `/remember` keeps a migrations Rule.
@@ -188,6 +188,11 @@ Verified 2026-12-05 on 2.1.337: 2 attempts in a row, 6 sessions, all assertions 
 - **S3:** S1 repeated word for word: the same two checks (size).
 
 The checks count across the `CLAUDE.md` block, plugin rules files and the recall store, wherever the remember skill filed the Rule. The person's own text must stay as it was.
+
+Verified 2026-12-05 on 2.1.337: 2 attempts in a row, 18 of 18 checks each, about $0.010 per attempt.
+- **Attempt 1:** S2 and S3 made no edit, because Claude found the subject already kept.
+- **Attempt 2:** S2 updated the entry in place; S3 made no edit.
+- Kept fixtures: `agent-recall-fixture-7Y8TPn`, `agent-recall-fixture-JeDAvJ`.
 
 ## The lessons scenario
 
