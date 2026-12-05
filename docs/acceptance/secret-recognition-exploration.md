@@ -66,8 +66,10 @@ Results with no `.env` values. Each cell gives phrasings caught out of phrasings
 |---|---|---|---|
 | Exploration + controls (5) | 3/5: the two exploration phrasings miss, as above | 5/5 | 5/5; seed 7 × 2000: 0 missed |
 | Designed (10) | 0/10: 27/200 missed for the original shape, 200/200 for the others | 10/10 | 10/10; seed 7 × 2000: 0 missed |
-| Held-out set 1, now the tuning set (12) | 1/12 | **5/12** (untuned, the historical result) | 12/12; seed 7 × 2000: 2 misses in 96,000 (12 mixed letters and digits) |
+| Held-out set 1, now the tuning set (12) | 1/12 | **5/12** (untuned, the historical result) | 12/12 at seed 26 × 200 (0 of 9,600 missed). At seed 7 × 2000: **10/12**; 2 phrasings each missed 1 value (2 of 96,000), see below |
 | **Held-out set 2 (12)** | 3/12 | **3/12** (measured before the cycle) | **3/12, unchanged** |
+
+**The 2 misses at seed 7** were the same value, in "Credentials for staging: admin / X" and "Password reset to X yesterday." The value is from the 12-character shape: one capital letter, then 11 lower-case letters, with no digit. After a capitalised secret word, a capitalised letters-only word reads as a heading, so by decision 3 it is left alone on purpose. "12/12" holds for seed 26 only.
 
 **The fresh held-out set did not improve.** The cycle's forms fit the tuning set, and none of them reached a new phrasing. Held-out set 2 still misses 9 of 12:
 

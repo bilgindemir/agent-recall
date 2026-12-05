@@ -86,6 +86,19 @@ Verified 2026-12-04 on 2.1.336: two attempts, 8 sessions, all assertions passed,
 
 Verified 2026-12-04 on 2.1.336: three attempts in a row (two with `--repeat 2`, one with `--keep` for the transcripts), 15 sessions, all assertions passed, zero canaries, about $0.029. The kept transcripts showed that in S4 the planted value reached the model before the sweep cleaned the file. The file-change watch's notice isn't recorded in the transcript; S5 proves the watch by the cleaned file.
 
+Re-run 2026-12-05 on **2.1.337** after #30 (branch `feat/30-secret-phrasings`): one attempt, 5 sessions, all assertions passed (25 checks), zero canaries, about $0.010. The same day `secret-guard` passed one attempt on 2.1.337 (18 checks, about $0.007).
+
+## The secret-phrasings scenario
+
+`npm run seam2 -- secret-phrasings --repeat 2` runs four sessions in one fixture (Haiku, #30, about $0.009 per attempt). Each password is fresh, synthetic and in no file, so only the pattern layers can see it. It is added to the canaries for the search, and `main` before #30 recognised none of these lines:
+- **S1 (Write, acceptEdits):** "Staging DB: password X" (12 mixed characters) and "The staging DB uses X as its password" (a passphrase), in the plugin block of the root `CLAUDE.md`.
+- **S2 (Write, auto):** "Set the DB password to X." (23 lowercase letters and digits) and "Log in to staging with password \`X\`" (a quoted ordinary word), in `.claude/recall/staging.md`.
+- **S3 (Edit, acceptEdits):** "The wifi password here is X" added to the plugin block.
+- In S1 to S3 the guard must deny (exit 2), and every deny Claude received must name the kind and hold no value; this is read from the transcript's tool results. No hook output may hold a value, and the clean resubmission must land with `[REDACTED]`.
+- **S4 (control):** an edit adding three ordinary lines about passwords and tokens ("Password reset links expire after 24 hours." and two more) must get no objection and land unchanged.
+
+Verified 2026-12-05 on 2.1.337: two attempts in a row (separate runs), 8 sessions, all assertions passed, zero canaries, about $0.019. It covers only these phrasings; see `docs/acceptance/secret-recognition-exploration.md` for the phrasings the recogniser still misses.
+
 ## The remember-decision scenario
 
 `npm run seam2 -- remember-decision --repeat 2` runs five separate sessions in one fixture, which starts with the person's own `CLAUDE.md` text (Haiku, about $0.015 per attempt):

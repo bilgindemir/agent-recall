@@ -330,4 +330,4 @@ function formatReport(report) {
   return out.join('\n');
 }
 
-module.exports = { runScenario, formatReport, plantUserMarker, parseStream, sessionEnv, PLUGIN_DATA_NAME, PLUGIN_DIR };
+module.exports = { runScenario, formatReport, plantUserMarker, parseStream, sessionEnv, defaultConfigDir, transcriptDir, PLUGIN_DATA_NAME, PLUGIN_DIR };
