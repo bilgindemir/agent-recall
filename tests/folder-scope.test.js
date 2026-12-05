@@ -163,6 +163,23 @@ test('N4: a file tool loads the rules file natively, so the plugin never injects
   assert.ok(!context.includes(NATIVE_LINE), 'Read is a native-loading route: no injection');
 });
 
+test('N4 (V1, 2.1.337): a plain cat or head of a file loads its rules natively, so the plugin never injects them', (t) => {
+  for (const command of ['cat migrations/001_init.sql', 'head -n 5 "migrations/001_init.sql"']) {
+    const ctx = setup(t);
+    const { context } = bash(ctx, command);
+    assert.ok(!context.includes(NATIVE_LINE), `loaded natively by: ${command}`);
+    assert.ok(context.includes(MIGRATIONS_LINE), 'the recall-store Memory still comes back: Claude Code never loads the store');
+    assert.ok(!bash(ctx, "sed -i 's/a/b/' migrations/001_init.sql").context.includes(NATIVE_LINE), 'nor after a later shell edit in this session');
+  }
+});
+
+test('N4 (V1, 2.1.337): a shell command that is not a plain cat or head gets the rules file\'s Memory from the plugin', (t) => {
+  for (const command of ["sed -i 's/a/b/' migrations/001_init.sql", 'cat migrations/001_init.sql > /tmp/copy.sql', 'cd migrations && cat 001_init.sql', 'tail -n 5 migrations/001_init.sql']) {
+    const ctx = setup(t);
+    assert.ok(bash(ctx, command).context.includes(NATIVE_LINE), `not a verified native route: ${command}`);
+  }
+});
+
 test('N4: once loaded natively in this session, a later shell command in that folder does not inject it again', (t) => {
   const ctx = setup(t);
   read(ctx, 'migrations/001_init.sql');

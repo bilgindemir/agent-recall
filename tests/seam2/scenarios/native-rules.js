@@ -1,5 +1,5 @@
 'use strict';
-// Build verification V1 and V3 for rules files (#19), acceptEdits, Haiku. Not yet run.
+// Build verification V1 and V3 for rules files (#19), acceptEdits, Haiku. Run on 2.1.337: see build-verification V1.
 // A probe rules file, .claude/rules/agent-recall-probe.md with `paths: probe/**`, holds a visible marker line and
 // a block-level HTML comment with another marker. It has no plugin entry, so the plugin never injects it: if the
 // visible marker reaches the model, Claude Code loaded the rule natively on that route. Each session is a fresh
