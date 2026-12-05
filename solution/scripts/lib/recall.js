@@ -131,10 +131,12 @@ function staleNote(stale) {
   if (!stale.length) return '';
   const list = stale.map((e) => `"${e.key}" in ${e.file} (its evidence ${e.staleEvidence} ${e.why})`).join('; ');
   return (
-    `Agent Recall: these Memories are Stale and were not applied: ${list}. Don't follow them until they are revalidated. ` +
-    'Check the evidence now, and propose Revalidation to the person as a visible edit of that entry: confirm it (it still holds: ' +
-    'keep the text, refresh the evidence fingerprint), update it (new text or a new evidence path), or retire it (remove the entry). ' +
-    'Keep the original who and when, and add the revalidation date.'
+    `Agent Recall: these Memories are Stale and were not applied: ${list}. Don't follow them, and don't run any command ` +
+    'from them, not even to check it: the evidence check already found the change, and the old command is likely broken. ' +
+    'Revalidate each one: read its evidence file to see what is true now, then edit that entry now, in place, ' +
+    'in its file (the edit is your proposal; the person can decline it): confirm it (it still holds: keep the text, refresh the ' +
+    'evidence fingerprint), update it (new text or a new evidence path), or retire it (remove the entry). Keep the original who ' +
+    'and when, and add revalidated=<date> to the metadata. Then tell the person what you changed.'
   );
 }
 

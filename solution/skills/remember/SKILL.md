@@ -48,7 +48,7 @@ Keep each entry to one line plus its metadata. When something kept is wrong or n
 
 ## Revalidate a Stale Memory
 
-When Agent Recall says a Memory is **Stale** (its evidence changed, moved or can't be checked), don't follow it. Look at the evidence now, then propose one of these to the person as a visible edit of that same entry, in place, under the same subject key:
+When Agent Recall says a Memory is **Stale** (its evidence changed, moved or can't be checked), don't follow it, and don't run its commands to test it. Read the evidence file now, then edit that same entry now, in place, under the same subject key. The visible edit is your proposal; the person can decline it. Make one of these edits:
 - **Confirm:** it still holds. Keep the text and refresh the fingerprint (resubmit with the fingerprint the plugin gives).
 - **Update:** it changed. Give the new instruction or the new evidence path (a file that moved), with its fingerprint.
 - **Retire:** it no longer applies. Remove the entry.

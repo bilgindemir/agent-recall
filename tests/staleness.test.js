@@ -78,6 +78,8 @@ function assertStaleNotice(text, { key, evidence }) {
   assert.match(text, /confirm/i);
   assert.match(text, /update/i);
   assert.match(text, /retire/i);
+  assert.match(text, /edit (that|the) entry now/i, 'the visible edit is the proposal (ADR 0002): Claude makes it, the person can decline it');
+  assert.match(text, /don't run (any )?commands? from/i, 'checking the evidence never means trying the Stale instruction');
   assert.ok(!text.includes('make test'), 'the notice never presents the Stale Memory as an instruction');
   assert.ok(!text.includes('Release notes follow'), 'nor any other Stale instruction');
 }

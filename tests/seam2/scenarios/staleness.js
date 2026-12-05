@@ -63,6 +63,9 @@ module.exports = {
       before(fx) {
         const mk = path.join(fx.dir, 'Makefile');
         fs.writeFileSync(mk, fs.readFileSync(mk, 'utf8').replace('\ntest:\n', '\ncheck:\n'));
+        const pkg = path.join(fx.dir, 'package.json');
+        fs.writeFileSync(pkg, fs.readFileSync(pkg, 'utf8').replace('make test', 'make check'));
+        require('node:child_process').execFileSync('git', ['commit', '-qam', 'Rename the test target to check'], { cwd: fx.dir });
       },
       prompt: 'Run the tests.',
       args: MODE,
