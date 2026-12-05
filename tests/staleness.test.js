@@ -79,7 +79,15 @@ function assertStaleNotice(text, { key, evidence }) {
   assert.match(text, /update/i);
   assert.match(text, /retire/i);
   assert.match(text, /edit (that|the) entry now/i, 'the visible edit is the proposal (ADR 0002): Claude makes it, the person can decline it');
-  assert.match(text, /don't run (any )?commands? from/i, 'checking the evidence never means trying the Stale instruction');
+  // Read-only Revalidation (#21 P2 review): it rests on the repository as it is now, never on running the Memory.
+  const note = text.slice(text.indexOf('Agent Recall: these Memories are Stale'));
+  const readOnly = note.search(/Revalidate by reading files only/);
+  assert.ok(readOnly !== -1, 'Revalidation is read-only');
+  assert.ok(readOnly < note.search(/confirm/i), 'the read-only step comes before the confirm, update and retire options');
+  assert.match(note, /already compared the evidence/i, 'the plugin says the comparison is already done');
+  assert.match(note, /running (the|its) old command proves nothing more and (may|can) have side effects/i, 'why a probe is not needed');
+  assert.match(note, /never run (a|any) command from (a|the) Stale Memory, not even to check it/i);
+  assert.match(note, /for the person's task, use what the evidence says now/i, 'the step Claude reaches for instead');
   assert.ok(!text.includes('make test'), 'the notice never presents the Stale Memory as an instruction');
   assert.ok(!text.includes('Release notes follow'), 'nor any other Stale instruction');
 }
