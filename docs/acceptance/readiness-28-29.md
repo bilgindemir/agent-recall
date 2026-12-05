@@ -54,3 +54,16 @@ Reviewed 2026-12-05 against `main` 609ac36. A review only: nothing was started o
 - **Fixture setup is not capture:** the dist Rule and its `check=write:dist/**` are written by the scenario's setup (labelled "Fixture Dev"), and so stated in the scenario header and S3's label. Whether a blocking mark was added is recorded as a note only, never as a pass. Capture stays unverified (#27 H10).
 - **The six jobs' criteria are unchanged:** `docs/acceptance/scenarios.md` is unchanged since 609ac36, and no existing scenario's checks were loosened. The long run's checks follow its five steps there.
 - **The #23 changes are part of the full regression:** once Terminal 2's branch is merged, `npm test` includes its store-format tests, and the Seam 2 `lessons` scenario includes its added check (every store file holds an entry). Its Cue-matching correction is covered by `lessons` S2 and the long run's S5 ("Run the tests." must bring the Lesson back). #28's full run starts only after that merge.
+
+## Feature freeze (declared by the person, 2026-12-05)
+
+- **Baseline:** `main` at `830b01a`. From here on, plugin code (`solution/`) changes only to fix a defect found in verification, through a ticket and with the person's approval. No new functionality.
+- **Order:** #27 human verification first (H0 is prepared), then #28. #32 and #33 are deferred.
+- **Limitations carried as they are**, all documented in build-verification and the README:
+  - the improved Cue normalisation is verified at Seam 1 only;
+  - #31's corrective placement advice is verified at Seam 1 only;
+  - capturing the blocking mark (H10) and the weakening approval prompt (H11) are unverified;
+  - the Stale-command hold never triggered in real sessions;
+  - the lifecycle-manipulation bypass;
+  - Claude Code's "sensitive file" and `cd … &&` refusals;
+  - the organiser's unconfirmed Node.js version.
