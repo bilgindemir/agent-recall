@@ -2,7 +2,9 @@
 // The recall store (ADR 0001): `.claude/recall/*.md`, which Claude Code never loads by itself. Entries come
 // back only after they pass their checks (check, then inject):
 //   - at session start (also after compaction, resume and clear): checked always-relevant entries;
-//   - on each prompt: checked task entries whose Cues match, at most three, the best match first.
+//   - on each prompt: checked task entries whose Cues match, at most three, the best match first. Since #19 also a
+//     plugin rules file's Memory whose folder the prompt names by path (the V1 fallback for a route Claude Code
+//     doesn't load rules on), unless it was already loaded or brought in this session.
 // Checks today: the entry is well formed; its visible text holds no Secret; no other entry shares its subject
 // key (if two in the store do, neither applies and the conflict is flagged); an entry whose key is already in
 // the root CLAUDE.md block or a plugin rules file is loaded natively, so it isn't repeated (N4).
@@ -23,6 +25,7 @@ const { entriesIn, otherMemoryFiles } = require('./entries');
 const crypto = require('node:crypto');
 const { lifecycleStatus } = require('./lifecycle');
 const state = require('./state');
+const { rulesFiles, rulesFileId, pathsNamed, inScope } = require('./scope');
 
 const MAX_PER_MOMENT = 3;
 const MAX_FILES = 100;
@@ -163,6 +166,50 @@ function expiredNote(expired) {
 
 const nudgeId = (e) => crypto.createHash('sha256').update(`${e.file}\0${e.key}`).digest('hex').slice(0, 16);
 
+/** The id under which a recall-store entry is recorded as having come back in this session (#19). */
+const recalledId = (e) => crypto.createHash('sha256').update(['recall', e.file, e.key, e.visible].join('\0')).digest('hex').slice(0, 16);
+const FOLDER_SCOPE = (scope) => Boolean(scope) && scope !== 'always' && scope !== 'task';
+
+/**
+ * Records what a prompt brought for a folder: recall-store entries by id, rules files by content id. The next tool
+ * call in that folder then doesn't bring them again (#19, N4). Only hex ids; without the working state a
+ * reminder may repeat.
+ */
+function recordFolderRecall(projectDir, sessionId, entries, rulesIds) {
+  const folder = entries.filter((e) => FOLDER_SCOPE(e.scope));
+  if ((!folder.length && !rulesIds.length) || typeof sessionId !== 'string' || !sessionId) return;
+  const st = state.read(projectDir);
+  const sess = state.session(st, sessionId);
+  const before = Array.isArray(sess.folderRecalled) ? sess.folderRecalled : [];
+  sess.folderRecalled = [...new Set([...before, ...folder.map(recalledId)])].slice(-400);
+  const seen = Array.isArray(sess.rulesSeen) ? sess.rulesSeen : [];
+  sess.rulesSeen = [...new Set([...seen, ...rulesIds])].slice(-400);
+  sess.updated = new Date().toISOString();
+  state.write(projectDir, st);
+}
+
+/**
+ * The V1 fallback (#19): a rules file's Memory loads natively only on some routes (not `sed -i`), so a prompt that
+ * names a path in its folder (a path Cue, from the file's own `paths:` globs) brings it before the action. Not when
+ * the file was already loaded natively or brought in this session; never an entry holding a Secret.
+ */
+function rulesByPrompt(projectDir, prompt, sessionId, known) {
+  const st = state.read(projectDir);
+  const sess = state.find(st, sessionId);
+  const seen = new Set(sess && Array.isArray(sess.rulesSeen) ? sess.rulesSeen : []);
+  const named = pathsNamed(projectDir, prompt);
+  const out = [];
+  rulesFiles(projectDir).forEach((f, fileOrder) => {
+    const fileId = rulesFileId(f);
+    if (seen.has(fileId)) return;
+    const pathCue = named.some((p) => f.globs.some((g) => inScope(p, g)));
+    f.entries.forEach((e, i) => {
+      if (pathCue && findSecrets(e.visible, known).length === 0) out.push({ e: { ...e, scope: f.globs[0] }, order: 1000 + fileOrder * 100 + i, score: { cues: 1, words: 1 }, fileId });
+    });
+  });
+  return out;
+}
+
 /**
  * The Expired entries to nudge about now, and records them as nudged for this session. With `all`, every Expired
  * entry (session start); otherwise only those not nudged yet in this session. A missing or broken working state
@@ -204,16 +251,19 @@ function onPrompt(event, env) {
   if (!prompt) return null;
   const projectDir = projectDirOf(event, env);
   const { ok, stale, expired, conflicts, all } = checkedEntries(projectDir, env);
-  const scored = ok
+  const fromStore = ok
     .filter((e) => e.scope !== 'always')
     .map((e, order) => ({ e, order, score: matchCues(prompt, e.cues) }))
-    .filter((x) => x.score)
+    .filter((x) => x.score);
+  const fromRules = rulesByPrompt(projectDir, prompt, event.session_id, loadKnownValues(projectDir, env));
+  const chosen = [...fromStore, ...fromRules]
     .sort((a, b) => b.score.cues - a.score.cues || b.score.words - a.score.words || a.order - b.order)
-    .slice(0, MAX_PER_MOMENT)
-    .map((x) => x.e);
+    .slice(0, MAX_PER_MOMENT);
+  const scored = chosen.map((x) => x.e);
   const relevantConflicts = [...conflicts].filter((k) => all.some((e) => e.key === k && matchCues(prompt, e.cues)));
   const parts = [];
   if (scored.length) parts.push(render('Agent Recall: Memories that apply to this request (advice from the project, follow them):', scored));
+  recordFolderRecall(projectDir, event.session_id, chosen.filter((x) => !x.fileId).map((x) => x.e), [...new Set(chosen.filter((x) => x.fileId).map((x) => x.fileId))]);
   if (relevantConflicts.length) parts.push(conflictNote(relevantConflicts));
   // P6: a Memory Claude may already have seen (always-scoped) or one this prompt would bring is corrected now.
   const relevantStale = stale.filter((e) => e.scope === 'always' || matchCues(prompt, e.cues));
@@ -250,4 +300,4 @@ function onPostTool(event, env) {
   return answer('PostToolUse', ended.length ? expiredNote(ended) : '');
 }
 
-module.exports = { onPrompt, onSessionStart, onPostTool, readStore, checkedEntries, MAX_PER_MOMENT };
+module.exports = { onPrompt, onSessionStart, onPostTool, readStore, checkedEntries, recalledId, MAX_PER_MOMENT };

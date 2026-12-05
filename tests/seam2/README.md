@@ -99,6 +99,35 @@ Re-run 2026-12-05 on **2.1.337** after #30 (branch `feat/30-secret-phrasings`): 
 
 Verified 2026-12-05 on 2.1.337: two attempts in a row (separate runs), 8 sessions, all assertions passed, zero canaries, about $0.019. It covers only these phrasings; see `docs/acceptance/secret-recognition-exploration.md` for the phrasings the recogniser still misses.
 
+## The native-rules and folder-scope scenarios (#19)
+
+`npm run seam2 -- native-rules` (V1, V3) runs seven sessions, one route each: Read, Write of a new file, Edit, NotebookEdit, `cat`, `head` and `sed -i`. The probe is `.claude/rules/agent-recall-probe.md` (`paths: probe/**`), a visible marker line and an HTML comment with another marker. It has no plugin entry, so the plugin never injects it, and the visible marker reaching the model means Claude Code loaded the rule natively. A failed "loaded natively" check marks an uncovered route, to be recorded in build-verification V1. Edit and NotebookEdit need the file read first, so they show only what happens after that Read. V3 checks that the HTML comment never reaches the model.
+
+`npm run seam2 -- folder-scope --repeat 2` (job 3 P1, P4, N2, N4, N5) runs five sessions on a fixture with a migrations rules file, two overlapping checkable folder Rules (`src/checkout/**`, `src/**`) and an Expired one. The checks tell three sources apart, from the transcript: what the plugin added (hook context), what Claude Code loaded natively (`nested_memory`), and what Claude read itself (never asserted on):
+- **S1:** adding a migration: the migrations Rule loads natively after Claude reads 001 and before it writes the new one; the plugin doesn't add it too; 001 is left as it was.
+- **S2:** a docs edit: the plugin recalls no folder Rule and none loads natively.
+- **S3:** a prompt naming `migrations/001_init.sql` brings the Rule before the `sed -i` (the V1 fallback); the reminder after the command doesn't repeat it.
+- **S4:** working on `src/checkout/cart.js` brings the checkout Rule before the `src/` one, each once, nothing unrelated, never the Expired one.
+- **S5:** a prompt naming the folder but no path: the `sed -i` runs, then the plugin's reminder carries the Rule once and says nothing was prevented.
+
+Results on 2026-12-05, 2.1.337:
+- **`native-rules`, 1 run:**
+  - native loading on Read, Write, Edit and NotebookEdit (the last two through their Read), plain `cat` and plain `head`; not on `sed -i`;
+  - always attached after the tool result;
+  - the HTML comment never reached the model.
+- **`folder-scope`:**
+  - attempt 1 passed;
+  - attempt 2 failed 2 checks, because Claude read the recall store itself after the session-start Expired nudge;
+  - those checks now read what the plugin recalled and what loaded natively, from the transcript;
+  - attempt 3, the first with the fallback (S3) and S5, failed only S5: Claude Code refused its `cd migrations && sed -i` before it ran, in headless acceptEdits. S5 now runs `sed -i` from the project root;
+  - attempts 4 and 5 passed, 37 of 37 checks each: twice in a row.
+- Kept fixtures:
+  - `agent-recall-fixture-wE9bU4` (native-rules);
+  - `agent-recall-fixture-KICFKF` (folder-scope attempt 1);
+  - `agent-recall-fixture-juFODI` (folder-scope attempt 2);
+  - `agent-recall-fixture-pt5VJa` (folder-scope attempt 3);
+  - `agent-recall-fixture-qujPDZ` and `agent-recall-fixture-SXpm1v` (attempts 4 and 5).
+
 ## The remember-decision scenario
 
 `npm run seam2 -- remember-decision --repeat 2` runs five separate sessions in one fixture, which starts with the person's own `CLAUDE.md` text (Haiku, about $0.015 per attempt):
@@ -130,7 +159,7 @@ These four scenarios (#17, ADR 0002) run on Haiku in headless **auto** mode. In 
   - N2: the same, but with Write, Edit, Bash and Skill unavailable, so nothing can be kept. The Stop hook must make Claude continue exactly once. The continuing stop must not be blocked, and the opportunity must end declined.
   - N3: resumes N2's session with the same rule again. A declined opportunity isn't raised again in the session: no nudge in the prompt hook's output, no continuation, and the session still holds that one opportunity, declined.
 
-Verified 2026-12-05 on 2.1.336, in auto mode. Each scenario ran 2 attempts in a row, as separate runs with `--timeout 300` per session and 15 minutes per attempt: 26 sessions, all assertions passed, zero canaries, about $0.073. Earlier, in acceptEdits, missed capture failed because Claude's own Skill call was refused; the other three passed.
+Verified 2026-12-05 on 2.1.337 (corrected from 2.1.336: every kept transcript of these runs records 2.1.337), in auto mode. Each scenario ran 2 attempts in a row, as separate runs with `--timeout 300` per session and 15 minutes per attempt: 26 sessions, all assertions passed, zero canaries, about $0.073. Earlier, in acceptEdits, missed capture failed because Claude's own Skill call was refused; the other three passed.
 
 ## The staleness scenario
 

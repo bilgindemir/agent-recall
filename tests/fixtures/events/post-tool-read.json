@@ -1,0 +1,22 @@
+{
+  "session_id": "{{SESSION_ID}}",
+  "transcript_path": "{{TRANSCRIPT_PATH}}",
+  "cwd": "{{PROJECT_DIR}}",
+  "permission_mode": "acceptEdits",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Read",
+  "tool_input": {
+    "file_path": "{{PROJECT_DIR}}/migrations/001_init.sql"
+  },
+  "tool_response": {
+    "type": "text",
+    "file": {
+      "filePath": "{{PROJECT_DIR}}/migrations/001_init.sql",
+      "content": "CREATE TABLE orders (id INTEGER PRIMARY KEY);\n",
+      "numLines": 1,
+      "startLine": 1,
+      "totalLines": 1
+    }
+  },
+  "tool_use_id": "toolu_shape_post_read"
+}
