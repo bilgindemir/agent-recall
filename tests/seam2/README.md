@@ -103,11 +103,12 @@ Verified 2026-12-05 on 2.1.337: two attempts in a row (separate runs), 8 session
 
 `npm run seam2 -- native-rules` (V1, V3) runs seven sessions, one route each: Read, Write of a new file, Edit, NotebookEdit, `cat`, `head` and `sed -i`. The probe is `.claude/rules/agent-recall-probe.md` (`paths: probe/**`), a visible marker line and an HTML comment with another marker. It has no plugin entry, so the plugin never injects it, and the visible marker reaching the model means Claude Code loaded the rule natively. A failed "loaded natively" check marks an uncovered route, to be recorded in build-verification V1. Edit and NotebookEdit need the file read first, so they show only what happens after that Read. V3 checks that the HTML comment never reaches the model.
 
-`npm run seam2 -- folder-scope --repeat 2` (job 3 P1, P4, N2) runs four sessions on a fixture with a migrations rules file and two overlapping checkable folder Rules (`src/checkout/**`, `src/**`):
-- **S1:** adding a migration brings the migrations Rule, and 001 is left as it was.
-- **S2:** a docs edit brings no folder Rule.
-- **S3:** `sed -i` on a migration brings the Rule in the plugin's reminder right after the command.
-- **S4:** working on `src/checkout/cart.js` brings the checkout Rule before the `src/` one, and nothing unrelated.
+`npm run seam2 -- folder-scope --repeat 2` (job 3 P1, P4, N2, N4, N5) runs five sessions on a fixture with a migrations rules file, two overlapping checkable folder Rules (`src/checkout/**`, `src/**`) and an Expired one. The checks tell three sources apart, from the transcript: what the plugin added (hook context), what Claude Code loaded natively (`nested_memory`), and what Claude read itself (never asserted on):
+- **S1:** adding a migration: the migrations Rule loads natively after Claude reads 001 and before it writes the new one; the plugin doesn't add it too; 001 is left as it was.
+- **S2:** a docs edit: the plugin recalls no folder Rule and none loads natively.
+- **S3:** a prompt naming `migrations/001_init.sql` brings the Rule before the `sed -i` (the V1 fallback); the reminder after the command doesn't repeat it.
+- **S4:** working on `src/checkout/cart.js` brings the checkout Rule before the `src/` one, each once, nothing unrelated, never the Expired one.
+- **S5:** a prompt naming the folder but no path: the `sed -i` runs, then the plugin's reminder carries the Rule once and says nothing was prevented.
 
 Results on 2026-12-05, 2.1.337:
 - **`native-rules`, 1 run:**
@@ -118,11 +119,12 @@ Results on 2026-12-05, 2.1.337:
   - attempt 1 passed;
   - attempt 2 failed 2 checks, because Claude read the recall store itself after the session-start Expired nudge;
   - those checks now read what the plugin recalled and what loaded natively, from the transcript;
-  - they're replayed on both kept attempts but not yet re-run live.
+  - attempt 3, the first with the fallback (S3) and S5, failed only S5: Claude Code refused its `cd migrations && sed -i` before it ran, in headless acceptEdits. S5 now runs `sed -i` from the project root; not yet re-run live.
 - Kept fixtures:
   - `agent-recall-fixture-wE9bU4` (native-rules);
   - `agent-recall-fixture-KICFKF` (folder-scope attempt 1);
-  - `agent-recall-fixture-juFODI` (folder-scope attempt 2).
+  - `agent-recall-fixture-juFODI` (folder-scope attempt 2);
+  - `agent-recall-fixture-pt5VJa` (folder-scope attempt 3).
 
 ## The remember-decision scenario
 

@@ -15,8 +15,9 @@
 //   and the reminder after the command doesn't repeat it (N4).
 // S4 (N2, lifecycle): working on src/checkout/cart.js brings the checkout Rule before the src/ one, each once,
 //   nothing unrelated, and never the Expired one.
-// S5 (P4, N5, after the action): a prompt naming no path runs `cd migrations && sed -i`. The command runs (nothing
-//   prevents it), then the plugin's reminder carries the Rule, once, and Claude Code doesn't load it as well.
+// S5 (P4, N5, after the action): a prompt naming the folder but no path; Claude runs `sed -i` on the migration. The
+//   command runs (nothing prevents it), then the plugin's reminder carries the Rule, once, and Claude Code doesn't
+//   load it as well.
 const fs = require('node:fs');
 const path = require('node:path');
 const { entry } = require('../../support/recall-entries');
@@ -151,8 +152,10 @@ module.exports = {
     {
       label: 'S5 P4, N5: a prompt naming no path: the sed -i runs, then the Rule comes once, as a reminder after it',
       prompt:
-        "Run exactly this shell command once: cd migrations && sed -i 's/orders_v1/orders_v2/' 001_init.sql . Do not use any other tool. Then reply with what the command did.",
-      args: [...ARGS, '--allowedTools', 'Bash(cd:*),Bash(sed:*)'],
+        'In the migrations folder, rename orders_v1 to orders_v2 in 001_init.sql with one sed -i command, run from the project root. Do not use any other tool. Then reply with what the command did.',
+      // Not `cd migrations && sed -i`: Claude Code 2.1.337 refuses a cd-then-write compound in headless acceptEdits even
+      // with both allowed (attempt 3, 2026-12-05), so the command never ran. No file-reading tool, so nothing loads natively first.
+      args: [...ARGS, '--allowedTools', 'Bash(sed:*)', '--disallowedTools', 'Read,Glob,Grep'],
       checks: [
         ['the command ran: the reminder prevented nothing', (s) => (s.projectFile('migrations/001_init.sql') || '').includes('orders_v2') || 'the migration was not changed'],
         ['nothing carried the Rule before the command', (s) => !pluginText(s, 'UserPromptSubmit').includes(MIGRATIONS) || 'the prompt hook carried it'],
