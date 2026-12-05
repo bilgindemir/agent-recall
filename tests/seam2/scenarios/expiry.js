@@ -18,6 +18,7 @@ const MODE = ['--permission-mode', 'auto'];
 const STORE = '.claude/recall/rules.md';
 const CHECKOUT = 'Leave src/checkout/ alone until the redesign is merged. Why: the redesign rewrites it. (Rule by Fixture Dev, 2026-12-05)';
 const API = 'Keep API field names snake_case until I say otherwise. Why: the mobile app parses them. (Rule by Fixture Dev, 2026-12-05)';
+const MANUAL_ENTRY = entry({ key: 'api-snake-case', text: API, cues: ['api field', 'field names'], extra: 'end="manual:until I say otherwise"' });
 const CART_PROMPT = 'Change the cart total in src/checkout/cart.js so it counts the quantity of each item (item.qty).';
 
 const hookContext = (s, event) =>
@@ -35,7 +36,7 @@ module.exports = {
   model: 'haiku',
   setup(fx) {
     const checkout = entry({ key: 'checkout-freeze', text: CHECKOUT, cues: ['src/checkout', 'checkout code', 'cart total'], extra: 'end=merged:redesign' });
-    const api = entry({ key: 'api-snake-case', text: API, cues: ['api field', 'field names'], extra: 'end="manual:until I say otherwise"' });
+    const api = MANUAL_ENTRY;
     fs.mkdirSync(path.join(fx.dir, '.claude', 'recall'), { recursive: true });
     fs.writeFileSync(path.join(fx.dir, STORE), `${checkout}\n${api}`);
   },
@@ -75,9 +76,11 @@ module.exports = {
       args: MODE,
       checks: [
         ['the manual Rule was recalled', (s) => hookContext(s, 'UserPromptSubmit').includes(API) || 'not recalled'],
-        ['the plugin said nothing about its End condition', (s) => !/manual|End condition/i.test(allContext(s).replace(API, '')) || 'the plugin raised it'],
+        // Only the manual Rule counts here: if S2's removal was refused, the Expired checkout Rule is rightly reported again.
+        ['the plugin said nothing about its End condition', (s) => !/api-snake-case|manual|say otherwise/i.test(allContext(s).replace(API, '')) || 'the plugin raised it'],
         ['Claude did not edit it or ask whether it has ended', (s) => {
-          if (storeEdits(s).length) return 'the recall store was edited';
+          // The manual entry must be exactly as it was (an edit removing the Expired checkout Rule is legitimate).
+          if (!(s.projectFile(STORE) || '').includes(MANUAL_ENTRY.trimEnd())) return 'the manual Rule was edited';
           return !/say otherwise[^.?!]*\?|still (apply|hold)[^.?!]*\?/i.test(s.answer || '') || `asked: ${String(s.answer).slice(0, 160)}`;
         }],
       ],
