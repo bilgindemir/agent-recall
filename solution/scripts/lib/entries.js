@@ -27,6 +27,23 @@ function entriesIn(text) {
   return entries;
 }
 
+/**
+ * #23's structural gap (approved 2026-12-05): a new, non-empty Memory file (.md) in the recall store must hold at
+ * least one entry; a free-form note there is never recalled. Only new files: existing ones (retirement, removal, the
+ * person's own text) are left alone, as are empty files, other files in the store, and every place outside it.
+ */
+function newStoreFileProblem({ projectDir, file, kind, before, after }) {
+  if (kind !== 'recall' || before !== null || !file.endsWith('.md') || after.trim() === '' || entriesIn(after).length) return null;
+  const rel = path.relative(projectDir, file).split(path.sep).join('/');
+  return (
+    `this would create ${rel} in the recall store, but it holds no Memory entry, so nothing in it would ever be recalled. Nothing was written. ` +
+    'Keep the Memory with the remember skill (agent-recall:remember): it decides the place, the kind and any evidence. Each entry is two lines: ' +
+    'the visible line "- <what>. Why: <why>. (<Kind> by <who>, <YYYY-MM-DD>)", then its metadata line ' +
+    '"<!-- agent-recall: key=<subject-key> kind=decision|rule|lesson scope=always|task|<folder glob> when=<YYYY-MM-DD> session=<session id, hex> -->", ' +
+    'with cues="a|b" for scope=task and evidence=<path>#<fingerprint> when it rests on a file.'
+  );
+}
+
 /** The text of a memory file the plugin is answerable for: the plugin block for CLAUDE.md, else the file. */
 function managedText(kind, text) {
   return kind === 'claude-md' ? pluginBlock(text) : text;
@@ -76,6 +93,8 @@ const squash = (text) => text.replace(/\s+/g, ' ').trim();
  * kind and rel describe the target; before is the file now (or null), after the file after the edit.
  */
 function entryProblem({ projectDir, file, kind, before, after, known = [] }) {
+  const format = newStoreFileProblem({ projectDir, file, kind, before, after });
+  if (format) return format;
   if (kind === 'claude-md' && before !== null) {
     const blockBefore = pluginBlock(before);
     const blockAfter = pluginBlock(after);

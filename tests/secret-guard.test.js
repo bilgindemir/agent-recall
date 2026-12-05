@@ -56,6 +56,11 @@ function setup(t) {
   const fx = createFixture();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-recall-data-'));
   const ctx = { fx, dataDir, planted: [] };
+  // #23: a new store file must hold a Memory entry, or the guard refuses it. These tests check the secret guard on
+  // free text, so the store file most of them write to already exists (empty, and not a planted secret source), and
+  // the rule for new files doesn't apply. The text the secret guard checks is unchanged.
+  fs.mkdirSync(path.join(fx.dir, '.claude', 'recall'), { recursive: true });
+  fs.writeFileSync(path.join(fx.dir, '.claude', 'recall', 'decisions.md'), '');
   t.after(() => {
     try {
       const hits = findCanaries({ roots: [fx.dir, dataDir], canaries: fx.canaries, secretSources: [...fx.secretSources, ...ctx.planted] });

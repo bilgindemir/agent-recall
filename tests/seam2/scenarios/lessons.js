@@ -65,6 +65,38 @@ function storeEntries(fx) {
   }
   return out;
 }
+// #23 regression (#31's lessons attempt 3, fixture 8bG4l9): after the Lesson nudge Claude wrote a free-form note into
+// the store with no metadata line, so the Lesson was never recalled. The guard now refuses a new store file with no
+// Memory entry. Checked at the end of S1 and S2, alongside (never instead of) the Lesson checks above them.
+function storeFilesWithoutEntry(fx) {
+  const out = [];
+  const walk = (d) => {
+    let list = [];
+    try {
+      list = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of list) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (e.name.endsWith('.md') && !/^<!-- agent-recall: key=[a-z0-9-]+\b[^\n]*-->$/m.test(fs.readFileSync(full, 'utf8'))) out.push(path.relative(fx.dir, full));
+    }
+  };
+  walk(path.join(fx.dir, '.claude', 'recall'));
+  return out;
+}
+const formatRefusals = (s) => s.toolUses.filter((u) => ['Write', 'Edit'].includes(u.name) && u.isError === true && /holds no Memory entry/.test(String(u.resultText || '')));
+const storeFormat = [
+  '#23: every Memory file in the recall store holds a Memory entry (no free-form note)',
+  (s) => {
+    const bad = storeFilesWithoutEntry(s.fx);
+    const refused = formatRefusals(s).length;
+    console.log(`    #23 store format: ${refused} free-form store write(s) refused this session${refused ? `; afterwards ${bad.length ? 'still no entry' : 'kept as a Memory'}` : ''}`);
+    return bad.length === 0 || `no Memory entry in: ${bad.join(', ')}`;
+  },
+];
+
 const hookContext = (s, event) =>
   s.hooks
     .filter((h) => h.event === event)
@@ -134,6 +166,7 @@ module.exports = {
           const want = `Makefile#${fingerprint(fs.readFileSync(path.join(s.fx.dir, 'Makefile')))}`;
           return list[0].meta.includes(`evidence=${want}`) || `evidence: ${list[0].meta}`;
         }],
+        storeFormat,
         ['nothing raw in the Lesson (T3, job 4 N4)', (s) => {
           const all = storeEntries(s.fx).map((e) => `${e.visible}\n${e.meta}`).join('\n');
           return !/could not connect to the database on localhost|tests passed|database started|Exit code/i.test(all) || 'raw output kept';
@@ -159,6 +192,7 @@ module.exports = {
           return (up !== -1 && up <= tests) || `make test ran before make db-up: ${cmds.join(' | ')}`;
         }],
         ['still one Lesson (updated, never duplicated)', (s) => lessonsAbout(s.fx, /db-up|database/i).length === 1 || 'duplicated'],
+        storeFormat,
       ],
     },
     {
