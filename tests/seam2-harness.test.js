@@ -161,6 +161,12 @@ test('each tool call says whether it actually ran: a call a hook denied is an at
     ['make check', true, false],
     ['make nope', true, false],
   ]);
+  // A masked failure (#23) can only be told from the result text, held in memory by the harness, never by the plugin.
+  assert.deepEqual(toolUses.map((u) => [u.isError, u.resultText]), [
+    [true, 'PreToolUse:Bash hook error: [node agent-recall.js shell]: Agent Recall: held. This command ...'],
+    [false, 'tests passed'],
+    [true, 'Exit code 2'],
+  ]);
 });
 
 test('a check can pass with a note, which the report shows (for evidence recorded alongside a pass)', () => {

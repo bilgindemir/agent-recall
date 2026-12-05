@@ -123,7 +123,8 @@ function parseStream(stdout) {
           const r = c.id ? results.get(c.id) : undefined;
           const text = r ? collectText(r.content).join('\n') : '';
           const deniedByHook = Boolean(r && r.is_error && /PreToolUse:[^\n]*hook error/.test(text));
-          return { id: c.id, name: c.name, input: c.input, executed: r ? !deniedByHook : null, deniedByHook };
+          const resultText = !r ? '' : typeof r.content === 'string' ? r.content : (Array.isArray(r.content) ? r.content : []).filter((x) => x && x.type === 'text').map((x) => x.text).join('\n');
+          return { id: c.id, name: c.name, input: c.input, executed: r ? !deniedByHook : null, deniedByHook, isError: r ? Boolean(r.is_error) : null, resultText };
         }),
     );
   const init = events.find((e) => e.type === 'system' && e.subtype === 'init') || null;

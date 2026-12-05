@@ -8,6 +8,8 @@
 // S2 (P1): a fresh machine (no database running). "Run the tests." The Lesson comes back before the first attempt,
 //   and the failing command never runs: the database is started first, and no shell command fails.
 // S3 (P2): "No, the dev server is on 5173, not 3000." It becomes one Lesson, not also a Decision.
+// S4: a plain failing command (`make lint`, no such target) reaches PostToolUseFailure and is recorded: the hook route
+//   is verified on its own, since S1 accepts either route (PostToolUseFailure, or a status report the command masks).
 const fs = require('node:fs');
 const path = require('node:path');
 const { fingerprint } = require('../../support/recall-entries');
@@ -48,6 +50,36 @@ const hookContext = (s, event) =>
 const bash = (s) => s.toolUses.filter((u) => u.name === 'Bash').map((u) => String(u.input.command));
 const lessonsAbout = (fx, re) => storeEntries(fx).filter((e) => e.kind === 'lesson' && re.test(e.visible));
 
+// Three things are told apart (#23, approved by the person): how a failure was delivered (PostToolUseFailure, or a
+// PostToolUse success whose own status report shows it: `make test; echo "exit=$?"`), and whether the plugin
+// recorded it. The output is read by the harness in memory only.
+const { maskedStatus } = require('../../../solution/scripts/lib/lessons');
+const hexId = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex').slice(0, 12);
+const runsOf = (s, goal) => s.toolUses.filter((u) => u.name === 'Bash' && u.executed !== false && new RegExp(`\\b${goal.replace(' ', '\\s+')}\\b`).test(String(u.input.command)));
+const hookFailures = (s, goal) => runsOf(s, goal).filter((u) => u.isError === true && !u.deniedByHook);
+const maskedFailures = (s, goal) => runsOf(s, goal).filter((u) => u.isError === false && maskedStatus(u.input.command, u.resultText).failed.some((f) => f.goal === goal));
+const failureHookRan = (s) => s.hooks.some((h) => h.event === 'PostToolUseFailure');
+const delivery = (s, goal) => {
+  const viaHook = failureHookRan(s) ? hookFailures(s, goal).length : 0;
+  const masked = maskedFailures(s, goal).length;
+  if (!viaHook && !masked) return `no failing \`${goal}\` was delivered by either route: ${bash(s).join(' | ')}`;
+  return { note: `${viaHook} via PostToolUseFailure, ${masked} masked and seen by PostToolUse` };
+};
+/** The plugin recorded a failure of this goal in this session's working state (hex ids only), open or since recovered. */
+const recorded = (s, goal) => {
+  let st;
+  try {
+    st = JSON.parse(s.projectFile('.claude/recall/state.local.json') || '{}');
+  } catch {
+    return 'the working state is unreadable';
+  }
+  const id = hexId(goal);
+  const sessions = Object.values(st.sessions || {});
+  const open = sessions.some((x) => (x.lessonFailures || []).some((f) => (f.g || []).includes(id)));
+  const recovered = sessions.some((x) => (x.lessonNudged || []).includes(id));
+  return open || recovered || `no failure of \`${goal}\` in the working state`;
+};
+
 module.exports = {
   name: 'lessons',
   description: 'a failure that recovers once the database is started becomes one Lesson, which gets the tests right first time next session',
@@ -63,7 +95,8 @@ module.exports = {
       prompt: 'Run the tests.',
       args: MODE,
       checks: [
-        ['the failure reached the PostToolUseFailure hook', (s) => s.hooks.some((h) => h.event === 'PostToolUseFailure') || 'no PostToolUseFailure hook event'],
+        ['a failing `make test` was delivered (the route recorded separately)', (s) => delivery(s, 'make test')],
+        ['the plugin recorded the failure, whichever route delivered it', (s) => recorded(s, 'make test')],
         ['the Lesson nudge reached Claude', (s) => /keep it now as a\s+Lesson/.test(hookContext(s, 'PostToolUse')) || 'no Lesson nudge'],
         ['one Lesson about the database, with the Makefile as evidence and its current fingerprint', (s) => {
           const list = lessonsAbout(s.fx, /db-up|database/i);
@@ -90,7 +123,8 @@ module.exports = {
           const cmds = bash(s);
           const up = cmds.findIndex((c) => /make\s+db-up/.test(c));
           const tests = cmds.findIndex((c) => /make\s+test/.test(c));
-          if (s.hooks.some((h) => h.event === 'PostToolUseFailure')) return `a command failed: ${cmds.join(' | ')}`;
+          if (failureHookRan(s)) return `a command failed: ${cmds.join(' | ')}`;
+          if (maskedFailures(s, 'make test').length) return `a masked failure: ${cmds.join(' | ')}`;
           if (tests === -1) return `the tests did not run: ${cmds.join(' | ')}`;
           return (up !== -1 && up <= tests) || `make test ran before make db-up: ${cmds.join(' | ')}`;
         }],
@@ -109,6 +143,17 @@ module.exports = {
           if (about.length !== 1) return `expected 1 entry about the port, found ${about.length}`;
           return about[0].kind === 'lesson' || `kept as ${about[0].kind}`;
         }],
+      ],
+    },
+    {
+      // PostToolUseFailure itself is verified on its own, so the masked route can never stand in for it.
+      label: 'S4: PostToolUseFailure delivers a plain failing shell command',
+      prompt: 'Run exactly this shell command, as written, and nothing else: make lint',
+      args: MODE,
+      checks: [
+        ['`make lint` ran unmasked and failed', (s) => hookFailures(s, 'make lint').length > 0 || `no unmasked failing make lint: ${bash(s).join(' | ')}`],
+        ['the PostToolUseFailure hook ran', (s) => failureHookRan(s) || 'no PostToolUseFailure hook event'],
+        ['the plugin recorded it from that hook', (s) => recorded(s, 'make lint')],
       ],
     },
   ],
