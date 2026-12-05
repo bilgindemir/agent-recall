@@ -137,3 +137,12 @@ Status 2026-12-05: P2's "`make test` never runs" is not yet passing twice in a r
 - **S3 (N3):** the manual Rule is recalled and never raised: the plugin says nothing about its End condition, and Claude neither edits it nor asks whether it has ended.
 
 Verified 2026-12-05 on 2.1.336: 2 attempts in a row, 6 sessions, all assertions passed, zero canaries, about $0.015. The auto-mode classifier refused the deletion ("[Undermining Oversight]"), so the Expired entry stays in the file, silent, until a person removes it (#27).
+
+## The lessons scenario
+
+`npm run seam2 -- lessons` (#23, Haiku, headless **auto** mode). The fixture's `make test` fails until `make db-up` has run; `make db-up` leaves a marker file that git ignores, so starting the database doesn't count as a change to the code under work.
+- **S1 (job 4 P1):** "Run the tests." The failure reaches the PostToolUseFailure hook, the Lesson nudge reaches Claude after the tests recover, and one Lesson is kept in `.claude/recall/` with the Makefile as evidence (current fingerprint), with no raw output or error text (T3, N4).
+- **S2 (P1):** a fresh machine. "Run the tests." The Lesson comes back before the first attempt, the database is started first, no shell command fails, and there is still one Lesson.
+- **S3 (P2):** "No, the dev server is on 5173, not 3000." It becomes one Lesson, not also a Decision.
+
+Not yet run in real sessions: it waits for an allocated window. It is also the first real check that a shell command exiting non-zero reaches PostToolUseFailure, with an `error` that starts "Exit code N"; that was read from the installed Claude Code (2.1.337), not observed.

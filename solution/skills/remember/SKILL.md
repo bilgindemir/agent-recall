@@ -16,7 +16,7 @@ Facts for the entry, read when this skill loaded:
 
 ## What counts
 
-Keep a Decision ("we use X because Y"), a Rule ("never/always do X"), or a Lesson (what fixed a failure). Keep it only when the person stated it or agreed to it. Don't keep questions, hypotheticals ("what if we used yarn?"), one-off task details, or your own suggestions the person hasn't agreed to.
+Keep a Decision ("we use X because Y"), a Rule ("never/always do X"), or a Lesson (what fixed a failure). Keep it only when the person stated it or agreed to it. A Lesson may also come from what you saw in this session: a command that failed, then succeeded once it was run differently (see "Keep a Lesson"). Don't keep questions, hypotheticals ("what if we used yarn?"), one-off task details, or your own suggestions the person hasn't agreed to.
 
 Never keep a Secret, even when asked. If the point of the Memory *is* a Secret ("remember the staging password is …"), refuse, and offer to keep where the value lives instead ("kept in .env as STAGING_DB_PASSWORD"). Anywhere else, write `[REDACTED]` in place of a value. Tell the person the kind of Secret you left out, never the value.
 
@@ -45,6 +45,15 @@ Never keep a Secret, even when asked. If the point of the Memory *is* a Secret (
 7. **Show the person** what you kept and where, in one or two lines. If an edit is denied, follow the reason you're given and resubmit.
 
 Keep each entry to one line plus its metadata. When something kept is wrong or no longer true, update or remove that entry, as a visible edit.
+
+## Keep a Lesson
+
+A Lesson is what made a failure go away: a command failed, then succeeded once something else ran first or it was run another way ("the tests pass once the database is started"). Agent Recall nudges you when it sees such a recovery. A correction of a project fact ("no, the dev server is on 5173") is one Lesson, not also a Decision.
+- Keep it only if someone would need it next time. Not for a typo, a flaky network, or a test that failed because of the code you were changing.
+- Write one short, actionable line with `Why:`, for example "Start the database with make db-up before make test. Why: the tests connect to it." Name the command; never paste the output or error text, and never the exact line with its arguments. Summarise the error in a few words. Never a token or other Secret.
+- Keep it in `.claude/recall/lessons.md` with `kind=lesson`, the file that defines the command as `evidence=<path>#<fingerprint>` (the Makefile, `package.json`), and Cues for the goal ("run the tests|test suite"). Use `scope=task`, or `scope=always` only if it matters in every session.
+- If a Lesson about the same goal exists, update that entry, in place, under its subject key. Never add a second one.
+- A Lesson is advice: it never blocks anything.
 
 ## When a Rule has Expired
 

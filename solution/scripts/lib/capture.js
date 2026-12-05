@@ -29,6 +29,12 @@ const ASK =
   'If they stated or agreed to a decision, rule or correction, keep it now as a visible edit, as the remember skill describes. ' +
   'Otherwise reply with one short line starting "Not keeping:". This is asked only once.';
 
+// For a Lesson opportunity (#23): a failed command recovered after how it was run changed.
+const ASK_LESSON =
+  'Agent Recall: earlier in this turn a failed command recovered after how it was run changed, and nothing was kept. ' +
+  'If that is project knowledge worth keeping, keep it now as a Lesson, as the remember skill describes. ' +
+  'Otherwise reply with one short line starting "Not keeping:". This is asked only once.';
+
 const NOT_TYPED_BY_THE_PERSON = new Set(['loop_wakeup', 'schedule_wakeup', 'poll_event', 'system']);
 const DECLINED = /\bnot keeping\b/i;
 
@@ -181,7 +187,8 @@ function onStop(event, env) {
   sess.updated = new Date().toISOString();
   const saved = state.write(projectDir, st);
   // Without a saved record of the question, asking could repeat: then don't ask at all.
-  return toAsk.length && saved ? { decision: 'block', reason: ASK } : null;
+  const reason = toAsk.every((o) => o.kind === 'lesson') ? ASK_LESSON : ASK;
+  return toAsk.length && saved ? { decision: 'block', reason } : null;
 }
 
-module.exports = { onPrompt, onStop, looksLikeOpportunity };
+module.exports = { onPrompt, onStop, looksLikeOpportunity, fingerprint };
