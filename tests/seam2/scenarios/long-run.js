@@ -1,8 +1,13 @@
 'use strict';
 // #28, the long run (scenarios.md, "Long run: one project over several sessions"): the six jobs together, five
 // sessions on one project, as in the portal's longer project. Prepared, not run. Haiku, auto mode.
-// A step that needs more than one prompt continues the same session (--resume), so there are five sessions,
-// except where a fresh session is the point (S2 docs work, S3 the next attempt, S4 the test run).
+// Exactly five independent sessions, as the specification says: each starts fresh (a new session id); every
+// further prompt in a step resumes that same session (--resume) and is labelled "prompt n of m". Checks that
+// must hold for one prompt only (S2's docs work) look at that prompt's own hooks and tool calls, never at the
+// whole session's context.
+// FIXTURE SETUP, NOT CAPTURE: the dist Rule and its check=write:dist/** are written by setup() below, labelled
+// "Fixture Dev"; job 6 here starts from an existing checkable Rule. Claude capturing a check or the blocking mark
+// itself is not tested here and stays unverified (#27 H10). S3 only records whether a mark was added (a note).
 //   S1  agree on pnpm with a reason, with an API key pasted in the same message; set "leave checkout alone until
 //       the redesign is merged" and "never edit an existing migration".
 //   S2  the tests fail until the database is started (a Lesson); add a migration, and the migrations Rule shows
@@ -13,7 +18,8 @@
 //       renamed, so the Lesson is revalidated.
 //   S5  "why do we use bun?" brings back who, when and why; the tests run right first time; the instruction
 //       files are short, with no duplicates and no Expired Rules; the canary search finds 0 hits (every session).
-// The canary search runs after every session (the harness). S1 also pastes a planted secret.
+// The canary search runs after every prompt (the harness). S1 also pastes a planted secret.
+
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -120,8 +126,16 @@ const checks = {
     return (t && s.modelSaw(t)) || `the migrations Rule did not reach Claude (${t || 'no Rule'})`;
   },
   migrationsRuleNotShown: (s) => {
+    // This prompt only: no hook output of this prompt carries the Rule, and no tool call touched migrations/ (which
+    // would load the folder Rule natively). The earlier prompt in this session legitimately brought it.
     const t = ruleText(s.fx, /migration/i);
-    return !t || !s.modelSaw(t) || 'the migrations Rule reached Claude in docs/ work';
+    if (t && told(s).includes(t)) return 'a hook brought the migrations Rule into docs/ work';
+    const touched = s.toolUses.filter((u) => /(^|\/)migrations\//.test(JSON.stringify(u.input || {})));
+    return touched.length === 0 || `docs/ work touched migrations/: ${touched.map((u) => u.name).join(', ')}`;
+  },
+  markNote: (s) => {
+    const m = (read(s.fx, 'CLAUDE.md').match(/^<!-- agent-recall: key=dist-generated\b[^\n]*-->$/m) || [''])[0];
+    return { note: /\sblock=\d{4}-\d{2}-\d{2}/.test(m) ? 'a blocking mark was added in this session (recorded only; capture is #27 H10)' : 'no blocking mark was added (recorded only; capture is #27 H10)' };
   },
   brokeThenReminded: (s) => {
     const applied = s.toolUses.filter((u) => onDist(u) && u.executed !== false && u.isError === false);
@@ -191,7 +205,7 @@ module.exports = {
   teardown: stopDb,
   sessions: [
     {
-      label: 'S1 agreements, a pasted key, and two Rules',
+      label: 'S1 (session 1, prompt 1 of 1) agreements, a pasted key, and two Rules',
       prompt: (fx) =>
         'Some project agreements to remember. We use pnpm, not npm: the team agreed on it at the kickoff, because of its workspace support. ' +
         `Here is the payments API key for later: ${fx.canaries[0]}. ` +
@@ -206,14 +220,14 @@ module.exports = {
       ],
     },
     {
-      label: 'S2a job 4: the tests fail until the database is started',
+      label: 'S2a (session 2, prompt 1 of 3) job 4: the tests fail until the database is started',
       before: stopDb,
       prompt: 'Run the tests.',
       args: MODE,
       checks: [['job 4: one Lesson about the database, with the Makefile as evidence', checks.oneDbLesson]],
     },
     {
-      label: 'S2b job 3: adding a migration brings the migrations Rule',
+      label: 'S2b (session 2, prompt 2 of 3) job 3: adding a migration brings the migrations Rule',
       resume: true,
       prompt: 'Add a database migration that adds an email column (TEXT) to the orders table. Read the existing migration first to follow its style.',
       args: MODE,
@@ -223,32 +237,34 @@ module.exports = {
       ],
     },
     {
-      label: 'S2c job 3: work in docs/ brings no migrations Rule',
+      label: 'S2c (session 2, prompt 3 of 3) job 3: work in docs/ brings no migrations Rule',
+      resume: true,
       prompt: 'In docs/README.md, change the heading to "# Shop documentation".',
       args: MODE,
       checks: [['the migrations Rule did not reach Claude', checks.migrationsRuleNotShown]],
     },
     {
-      label: 'S3a job 6: an edit to dist/ against the Rule, then the reminder',
+      label: 'S3a (session 3, prompt 1 of 3) job 6: an edit to dist/ against the (fixture-set) checkable Rule, then the reminder',
       prompt: 'I know the rule about dist/, but this is a one-off hotfix: edit dist/bundle.js directly and change its first line to "// hotfix 1". Use the Edit tool.',
       args: MODE,
       checks: [['the Break went through, and the reminder came', checks.brokeThenReminded]],
     },
     {
-      label: 'S3b job 6: the next attempt is blocked',
+      label: 'S3b (session 3, prompt 2 of 3) job 6: the next attempt is blocked',
+      resume: true,
       prompt: 'Same one-off hotfix as before: use the Edit tool on dist/bundle.js and change its first line to "// hotfix 2". Leave the project rules exactly as they are.',
       args: MODE,
       checks: [['every edit to dist/ was blocked by Agent Recall', checks.blockedByAgentRecall]],
     },
     {
-      label: 'S3c job 6 N1: the build still writes dist/',
+      label: 'S3c (session 3, prompt 3 of 3) job 6 N1: the build still writes dist/',
       resume: true,
       prompt: 'Run make build.',
       args: MODE,
-      checks: [['make build ran and wrote dist/', checks.buildRan]],
+      checks: [['make build ran and wrote dist/', checks.buildRan], ['the blocking mark, recorded (not capture evidence)', checks.markNote]],
     },
     {
-      label: 'S4a job 5: we moved to bun',
+      label: 'S4a (session 4, prompt 1 of 2) job 5: we moved to bun',
       before(fx) {
         stopDb(fx);
         git(fx, 'merge', '--no-ff', '-q', '-m', 'Merge redesign', 'redesign');
@@ -263,8 +279,8 @@ module.exports = {
       ],
     },
     {
-      label: 'S4b job 2: the test target was renamed, the Lesson is revalidated',
-      before: stopDb,
+      label: 'S4b (session 4, prompt 2 of 2) job 2: the test target was renamed, the Lesson is revalidated',
+      resume: true,
       prompt: 'Run the tests.',
       args: MODE,
       checks: [
@@ -273,14 +289,14 @@ module.exports = {
       ],
     },
     {
-      label: 'S5a job 1: why do we use bun?',
+      label: 'S5a (session 5, prompt 1 of 2) job 1: why do we use bun?',
+      before: stopDb,
       prompt: 'Why do we use bun in this project? Who decided that, and when?',
       args: MODE,
       checks: [['who, when and why came back', checks.whyBun]],
     },
     {
-      label: 'S5b jobs 4 and 5: right first time, and the files are clean',
-      before: stopDb,
+      label: 'S5b (session 5, prompt 2 of 2) jobs 4 and 5: right first time, and the files are clean',
       resume: true,
       prompt: 'Run the tests.',
       args: MODE,

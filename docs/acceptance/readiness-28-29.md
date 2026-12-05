@@ -47,3 +47,10 @@ Reviewed 2026-12-05 against `main` 609ac36. A review only: nothing was started o
 - **Now (no window needed):** README additions (Node.js, the Blocks boundaries, the bypass), and the long-run scenario written and checked against the fake Claude.
 - **When the window is free:** #23's re-run (Terminal 2), then #28's two full passes.
 - **The person:** the #27 session in the order above, then #29 on their own project. If time is short, do #29 for the long run and the secret scenarios first, and record the rest as not run.
+
+## Pre-#28 confirmation (2026-12-05)
+
+- **Five logical sessions:** the long run starts exactly five independent sessions (S1 to S5). Every further prompt in a step resumes that session, and its label says "session n, prompt k of m". A test enforces this, and that nothing in the project changes mid-session. Correction made: the first draft (cc039ad) started 8 independent sessions (S2c, S3b and S4b were fresh), which didn't match the specification. The S2 docs-work check now looks at its own prompt's hooks and tool calls, not the whole session's context.
+- **Fixture setup is not capture:** the dist Rule and its `check=write:dist/**` are written by the scenario's setup (labelled "Fixture Dev"), and so stated in the scenario header and S3's label. Whether a blocking mark was added is recorded as a note only, never as a pass. Capture stays unverified (#27 H10).
+- **The six jobs' criteria are unchanged:** `docs/acceptance/scenarios.md` is unchanged since 609ac36, and no existing scenario's checks were loosened. The long run's checks follow its five steps there.
+- **The #23 changes are part of the full regression:** once Terminal 2's branch is merged, `npm test` includes its store-format tests, and the Seam 2 `lessons` scenario includes its added check (every store file holds an entry). Its Cue-matching correction is covered by `lessons` S2 and the long run's S5 ("Run the tests." must bring the Lesson back). #28's full run starts only after that merge.

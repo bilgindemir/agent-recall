@@ -110,3 +110,28 @@ test('the S2 and S5 command checks: the database first, then the (renamed) tests
   assert.equal(C.whyBun({ answer: 'We use bun because it is faster in CI; the team agreed on it on 2026-12-06.' }), true);
   assert.match(String(C.whyBun({ answer: 'We use bun.' })), /lacks who, when or why/);
 });
+
+test('five independent sessions, as specified; every other prompt resumes the session before it, and says so', () => {
+  const starts = scenario.sessions.filter((s) => !s.resume);
+  assert.equal(starts.length, 5);
+  assert.deepEqual(starts.map((s) => s.label.slice(0, 2)), ['S1', 'S2', 'S3', 'S4', 'S5']);
+  for (const s of scenario.sessions) {
+    const m = /\(session (\d), prompt (\d) of (\d)\)/.exec(s.label);
+    assert.ok(m, s.label);
+    assert.equal(Boolean(s.resume), m[2] !== '1', `${s.label}: only a first prompt starts a session`);
+    assert.equal(s.label.slice(1, 2), m[1]);
+  }
+  assert.ok(scenario.sessions.filter((s) => s.resume).every((s) => !s.before), 'nothing is changed in the project mid-session');
+});
+
+test('the docs-work check looks at its own prompt only; the mark is a note, never a pass for capture', (t) => {
+  const fx = withScenario(t);
+  put(fx, '.claude/rules/migrations.md', `---\npaths:\n  - "migrations/**"\n---\n${MIGRATIONS}`);
+  const s = (toolUses, text = '') => ({ fx, toolUses, hooks: [{ event: 'PostToolUse', output: { hookSpecificOutput: { additionalContext: text } } }] });
+  assert.equal(C.migrationsRuleNotShown(s([{ name: 'Edit', input: { file_path: `${fx.dir}/docs/README.md` } }])), true);
+  assert.match(String(C.migrationsRuleNotShown(s([{ name: 'Read', input: { file_path: `${fx.dir}/migrations/001_init.sql` } }]))), /touched migrations/);
+  assert.match(String(C.migrationsRuleNotShown(s([], 'Never edit an existing migration; add a new one.'))), /a hook brought/);
+  assert.match(C.markNote({ fx }).note, /^no blocking mark was added .*#27 H10/);
+  fs.writeFileSync(path.join(fx.dir, 'CLAUDE.md'), fs.readFileSync(path.join(fx.dir, 'CLAUDE.md'), 'utf8').replace('check=write:dist/**', 'check=write:dist/** block=2026-12-06'));
+  assert.match(C.markNote({ fx }).note, /^a blocking mark was added .*not capture evidence|recorded only/);
+});
