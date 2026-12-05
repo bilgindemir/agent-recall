@@ -17,11 +17,10 @@ const { lifecycleStatus } = require('./lifecycle');
 const { loadKnownValues, findSecrets } = require('./secrets');
 const { inScope } = require('./scope');
 const { shellEffects } = require('./shell');
+const { readCheck, readMark } = require('./checks');
 const state = require('./state');
 
 const META = /^<!-- agent-recall: (key=[a-z0-9][a-z0-9-]*\b[^\n]*?)\s*-->$/;
-const CHECK = /(?:^|\s)check=(write:[^\s"]+|run:"[^"]+")(?=\s|$)/;
-const MARK = /(?:^|\s)block=(\d{4}-\d{2}-\d{2})(?=\s|$)/;
 const FILE_TOOLS = { Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path' };
 const MAX_BREAKS = 200;
 
@@ -32,19 +31,7 @@ const field = (meta, name) => {
   return m ? (m[2] !== undefined ? m[2] : m[1]) : '';
 };
 
-/** A check as ADR 0006 defines it, or null when it isn't one (never guessed at). */
-function parseCheck(meta) {
-  const m = CHECK.exec(meta);
-  if (!m) return null;
-  if (m[1].startsWith('write:')) {
-    const glob = m[1].slice('write:'.length);
-    if (!glob || glob.startsWith('/') || glob.split('/').includes('..') || /[{}!]/.test(glob)) return null;
-    return { type: 'write', glob, text: m[1] };
-  }
-  const words = m[1].slice('run:"'.length, -1).trim().split(/\s+/).filter(Boolean);
-  if (!words.length || words[0].startsWith('-')) return null;
-  return { type: 'run', words, text: m[1] };
-}
+const parseCheck = (meta) => readCheck(meta).check || null;
 
 /** Every entry in every memory location, with its visible line. */
 function allEntries(projectDir) {
@@ -65,7 +52,7 @@ function allEntries(projectDir) {
         evidence: field(m[1], 'evidence'),
         end: field(m[1], 'end'),
         check: parseCheck(m[1]),
-        mark: (MARK.exec(m[1]) || [])[1] || null,
+        mark: readMark(m[1]).mark || null,
         visible,
       });
     });

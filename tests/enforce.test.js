@@ -270,3 +270,31 @@ test('the hold (ADR 0005) and a Block stay distinct: a held command says "held",
   assert.match(text, /Agent Recall: blocked/);
   assert.ok(!/held/.test(text));
 });
+
+// ---------------------------------------------------------------- the check and the mark, validated when written (ADR 0006)
+
+const writeEntry = (ctx, rel, text) => hook(ctx, 'pre-tool-write', { tool_input: { file_path: abs(ctx, rel), content: text }, tool_use_id: id(ctx) });
+const guardDeny = (rs) => (rs.find((r) => r.status === 2 && / guard$/.test(r.hook.command)) || {}).stderr || '';
+
+test('a malformed check or mark is refused when the entry is written, naming the supported forms; valid ones are kept (ADR 0006)', (t) => {
+  const ctx = setup(t);
+  const bad = [
+    ['check=edit-ish:dist', /check=write:<glob>/],
+    ['check=write:/etc/**', /relative to the project/],
+    ['check=write:../x/**', /relative to the project/],
+    ['check=write:{a,b}/**', /brace|negation/],
+    ['check=run:"--force"', /program/],
+    ['check=run:git', /check=run:"<words>"/],
+    ['check=write:dist/** block=yesterday', /block=<YYYY-MM-DD>/],
+  ];
+  for (const [extra, why] of bad) {
+    const rs = writeEntry(ctx, '.claude/recall/rules.md', distRule().replace('check=write:dist/**', extra));
+    const text = guardDeny(rs);
+    assert.match(text, /"dist-generated"/, extra);
+    assert.match(text, why, extra);
+  }
+  assert.match(guardDeny(writeEntry(ctx, '.claude/recall/rules.md', entry({ key: 'lesson-check', kind: 'lesson', scope: 'always', text: 'Rebuild dist/ with make build. Why: generated. (Lesson by Fixture Dev, 2026-12-04)', extra: 'check=write:dist/**' }))), /only a Rule/);
+  for (const ok of [distRule(), distRule('block=2026-12-05'), forceRule()]) assert.equal(guardDeny(writeEntry(ctx, '.claude/recall/rules.md', ok)), '', ok);
+  const md = `# Shop\n\n${BEGIN}\n${distRule('block=2026-12-05')}${END}\n`;
+  assert.equal(guardDeny(writeEntry(ctx, 'CLAUDE.md', md)), '', 'a checkable Rule may live in the CLAUDE.md block (ADR 0006)');
+});

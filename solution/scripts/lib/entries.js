@@ -11,6 +11,7 @@ const path = require('node:path');
 const { pluginBlock } = require('./locations');
 const { parseEvidence, currentFingerprint, WHY } = require('./lifecycle');
 const { endIsValid, FORMATS } = require('./endconditions');
+const { readCheck, readMark } = require('./checks');
 
 const META = /^<!-- agent-recall: key=([a-z0-9][a-z0-9-]*)\b[^\n]*-->$/gm;
 const MAX_FILES = 200;
@@ -112,7 +113,33 @@ function entryProblem({ projectDir, file, kind, before, after, known = [] }) {
       }
     }
   }
-  return endProblem({ kind, beforeEntries, afterEntries }) || evidenceProblem({ projectDir, kind, beforeEntries, afterEntries, known });
+  return (
+    checkProblem({ beforeEntries, afterEntries }) ||
+    endProblem({ kind, beforeEntries, afterEntries }) ||
+    evidenceProblem({ projectDir, kind, beforeEntries, afterEntries, known })
+  );
+}
+
+/**
+ * A Rule's check and blocking mark on new or changed entries (#24, ADR 0006): only a Rule carries them, and
+ * they must parse. An invalid one is refused with the supported forms, never guessed at. A check may live in the
+ * CLAUDE.md block or in the recall store. Weakening a Block (#25) is not decided here.
+ */
+function checkProblem({ beforeEntries, afterEntries }) {
+  const unchanged = new Set(beforeEntries.map((e) => e.meta));
+  for (const e of afterEntries) {
+    if (unchanged.has(e.meta)) continue;
+    const check = readCheck(e.meta);
+    const mark = readMark(e.meta);
+    if (!check.check && !check.problem && !mark.mark && !mark.problem) continue;
+    if (metaField(e.meta, 'kind') !== 'rule') {
+      return `the entry "${e.key}" has a check or a blocking mark, but only a Rule can block (a Lesson or a Decision never does). Remove check= and block= from it, or keep it as a Rule.`;
+    }
+    if (check.problem) return `the check of the entry "${e.key}" can't be used: ${check.problem}.`;
+    if (mark.problem) return `the entry "${e.key}" has an invalid mark: ${mark.problem}.`;
+    if (mark.mark && !check.check) return `the entry "${e.key}" has a blocking mark but no check, and a Rule without a check never blocks. Add its check, or remove block=.`;
+  }
+  return null;
 }
 
 /** A field of a metadata line, quoted or not. */

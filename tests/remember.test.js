@@ -221,3 +221,17 @@ test('the skill\'s example entry passes the pre-write checks unchanged', (t) => 
   put(ctx, 'CLAUDE.md', OWN);
   assertNoObjection(write(ctx, 'CLAUDE.md', `${OWN}${example[1]}`));
 });
+
+test('the skill gives the two check forms and the blocking mark, and leaves lifting a Block to the person (#24, ADR 0006)', () => {
+  const text = fs.readFileSync(SKILL, 'utf8');
+  assert.match(text, /check=write:<glob>/);
+  assert.match(text, /check=run:"<words>"/);
+  assert.match(text, /block=<today's date>/);
+  assert.match(text, /Only a Rule can, never a Lesson or a Decision/);
+  assert.match(text, /Never invent a check/);
+  assert.match(text, /Only the person lifts a Block/);
+  assert.match(text, /Don't remove or loosen a mark or a check yourself/);
+  const example = /```markdown\n(- Never edit dist\/[^\n]*\n<!-- agent-recall: [^\n]*check=write:dist\/\*\* -->)\n```/.exec(text);
+  assert.ok(example, 'an example Rule with a check');
+  assert.ok(require('../solution/scripts/lib/checks').readCheck(example[1].split('\n')[1]).check, 'the example check parses');
+});

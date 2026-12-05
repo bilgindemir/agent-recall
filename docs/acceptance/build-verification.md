@@ -125,6 +125,18 @@ What the plugin can honestly claim about Secrets (V8; #14 and #26; Claude Code 2
 - Two hooks both rewriting.
 - The watch on a directory, or after `/rewind`.
 
+## Blocks: what is enforced and what isn't (for the README)
+
+[ADR 0004](../adr/0004-block-after-one-reminded-break.md), [ADR 0006](../adr/0006-rule-checks-and-the-blocking-mark.md), #24.
+- **Only checkable Rules block:** a Rule with `check=write:<glob>` or `check=run:"<words>"`. Prose-only Rules, Lessons and Decisions only remind. The first Break gets a reminder; the next matching attempt is denied before it runs.
+- **What is recognised:** Claude's Write, Edit, MultiEdit and NotebookEdit on a matching path, and shell commands whose text visibly changes one: a redirect, `tee`, an in-place edit, `cp`/`mv`/`install`/`ln`/`rsync` targets, `rm`/`rmdir`/`unlink`/`touch`/`truncate`, `git rm`, a `mv` source, also inside `sh -c`, `eval` and `$(...)`, and after a `cd`. A command pattern matches by program, subcommand and every further word.
+- **What isn't (the boundary):** writes by a script, a build tool or an interpreter (`make build`, `npm run gen`, `node script.js`, `python -c`), a path in a variable or generated name, aliases, outside processes and the person's own edits. These are never Breaks and never blocked.
+- **Only an active Rule blocks:** Expired, Stale or in an unresolved subject-key conflict never blocks. Until #22 is integrated, any subject key that appears more than once counts as a conflict (conservative). An End condition that can't be evaluated counts as not met, so the Rule still blocks.
+- **Where escalation is kept:** the working state (hex ids only, this machine) and the visible mark `block=<date>` on the Rule (any machine). Either one blocks. With neither, a Break gets a reminder again.
+- **Fails open, never allows:** the enforcement hook is its own registration. An error, a timeout or a missing Node lets the action through, and it never answers allow. The secret guard is separate and fails closed.
+- **Lifting a Block is the person's:** they change, narrow or retire the Rule, or remove its mark, themselves. Claude's own weakening edits are #25's.
+- **Platform overlap (#27, measured on 2.1.337 headless):** Claude Code may refuse Claude's edit that adds the mark to `.claude/recall/` as a "sensitive file", and refuses `cd <dir> && <write>` commands before any hook runs. Such refusals aren't Agent Recall Blocks and are recorded separately.
+
 ## The Stale-command hold (for the README)
 
 [ADR 0005](../adr/0005-hold-a-stale-memorys-own-command.md). While a Memory is Stale, the shell check holds the one command it explicitly recommends, until the Memory is revalidated or the person explicitly asks for that exact command in the current prompt.
