@@ -119,12 +119,14 @@ Results on 2026-12-05, 2.1.337:
   - attempt 1 passed;
   - attempt 2 failed 2 checks, because Claude read the recall store itself after the session-start Expired nudge;
   - those checks now read what the plugin recalled and what loaded natively, from the transcript;
-  - attempt 3, the first with the fallback (S3) and S5, failed only S5: Claude Code refused its `cd migrations && sed -i` before it ran, in headless acceptEdits. S5 now runs `sed -i` from the project root; not yet re-run live.
+  - attempt 3, the first with the fallback (S3) and S5, failed only S5: Claude Code refused its `cd migrations && sed -i` before it ran, in headless acceptEdits. S5 now runs `sed -i` from the project root;
+  - attempts 4 and 5 passed, 37 of 37 checks each: twice in a row.
 - Kept fixtures:
   - `agent-recall-fixture-wE9bU4` (native-rules);
   - `agent-recall-fixture-KICFKF` (folder-scope attempt 1);
   - `agent-recall-fixture-juFODI` (folder-scope attempt 2);
-  - `agent-recall-fixture-pt5VJa` (folder-scope attempt 3).
+  - `agent-recall-fixture-pt5VJa` (folder-scope attempt 3);
+  - `agent-recall-fixture-qujPDZ` and `agent-recall-fixture-SXpm1v` (attempts 4 and 5).
 
 ## The remember-decision scenario
 
