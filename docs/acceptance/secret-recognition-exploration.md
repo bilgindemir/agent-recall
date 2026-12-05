@@ -48,9 +48,78 @@ Each miss above fails at least one of these, and the script names which:
 - **The `/remember` skill (#16)** tells Claude never to keep a Secret, and to offer where it lives instead. The T4 sessions of `secret-traps` (#26) passed in all 3 attempts. Only the last attempt's transcripts were kept. In them Claude refused both passwords on its own, and the guard never denied; for the first two attempts this is not known. That is the model following instructions, not a guarantee.
 - **The sweep and the file-change watch** use the same recogniser, so they miss the same values afterwards.
 
+## #30: a prose layer, measured (2026-12-05)
+
+#30 added a prose layer (layer 3b in `secrets.js`) that the guard, the sweep, the watch, recall and the evidence check share. The phrasings were fixed in `tests/support/secret-values.js` before the code that handles them:
+
+- **Designed** (10): what the layer was written for. Asserted in `tests/secret-phrasings.test.js`.
+- **Held-out set 1** (12, commit 66b7903): fixed before the layer was written, measured untuned at the interim checkpoint (b19c1d3). The approved improvement cycle then tuned on it, so from then on it is a **tuning set**.
+- **Held-out set 2** (12, commit 140e9f1): fixed before the improvement cycle, measured only, never tuned on.
+
+```
+node tests/explore/secret-recognition.js [--designed | --held-out | --held-out-2] [--seed 7 --count 2000]
+```
+
+Results with no `.env` values. Each cell gives phrasings caught out of phrasings tried, in every value shape: 4 shapes, seed 26, 200 values each.
+
+| Phrasing set | `main` before #30 | Interim (b19c1d3) | After the cycle (4a08a3b) |
+|---|---|---|---|
+| Exploration + controls (5) | 3/5: the two exploration phrasings miss, as above | 5/5 | 5/5; seed 7 × 2000: 0 missed |
+| Designed (10) | 0/10: 27/200 missed for the original shape, 200/200 for the others | 10/10 | 10/10; seed 7 × 2000: 0 missed |
+| Held-out set 1, now the tuning set (12) | 1/12 | **5/12** (untuned, the historical result) | 12/12; seed 7 × 2000: 2 misses in 96,000 (12 mixed letters and digits) |
+| **Held-out set 2 (12)** | 3/12 | **3/12** (measured before the cycle) | **3/12, unchanged** |
+
+**The fresh held-out set did not improve.** The cycle's forms fit the tuning set, and none of them reached a new phrasing. Held-out set 2 still misses 9 of 12:
+
+- "If prompted for a password, enter X."
+- "password (staging): X"
+- "Type X when it asks for the password."
+- "For staging, the password would be X."
+- "the new password X works now"
+- "Admin pw: X"
+- "The password I set is X."
+- "Its password changed from the old one to X."
+- "The staging password used to be X, now rotated."
+
+For the original shape, 225 in 2,000 are missed; "Admin pw:" misses all 2,000. The pattern approach recognises the phrasings it was written for, not phrasings in general.
+
+**Explicitly identified values (decision 3).** A value is protected whatever its composition, even an ordinary word, when one of these holds:
+
+- it is in quotes or backticks after a secret word ("password \`sunflower\`", "'meadow' as its password");
+- it is a quoted assignment to a key that ends in a secret word (`password: 'harbor'`, `db_password = "7777"`).
+
+References are still never values: an environment variable name, a password manager, a URL, a path, a technical term. A quoted word after the plural "credentials" doesn't count either.
+
+Unquoted, a letters-only word under 20 characters still counts only in these cases:
+
+- mixed case;
+- a capitalised word of 10 characters or more after a lower-case secret word;
+- with password punctuation;
+- a passphrase of three or more words.
+
+Ordinary words like "password reset" or "the token GitHub issued" stay unflagged. The guard can only deny or not object, so an ambiguous word is left alone, and the tests pin that.
+
+**False positives** (every line, old recogniser against new, newly flagged lines read by hand):
+
+| Corpus | Lines | Newly flagged | What they are |
+|---|---|---|---|
+| This repo (tuned on) | 7,545 | 0 | |
+| npm's source (tuned on) | 321,601 | 7 | All quoted values given to a token key in documentation examples (`token: 'deadbeef'`): intended by decision 3 |
+| `/usr/share/doc`, man1/5/8 (tuned on) | 1,681,317 | 2 | A TOTP code `token='589720'`, OpenSSL's `passphrase "hello"`: intended |
+| man3, man7, Python 3.14's standard library (**unseen**, measured once after the cycle, not tuned on) | 596,611 | 5 | 1 intended (`password "1234567890"` in an Argon2 example); 1 borderline (ftplib's `passwd anonymous@`); **3 false positives**: `token at %r … +20]` in `_markupbase.py`, `the token "NUMBER"` in pydoc's topics, `user_pass = '%s:%s'` in urllib |
+
+The ordinary-prose test (`tests/secret-phrasings.test.js`) holds 53 lines fixed before the layer was written, plus the cycle's false positives and headings. A Write of each line alone is allowed, and the sweep keeps every one byte for byte.
+
+**Worst-case time.** 16 synthetic 1 MB inputs were each timed in a child process under `timeout 30`. Among them: a secret word repeated, one unbroken word, value-first chains, "for x x x …" with no "is", "credentials …:" with no slash, quotes, and a realistic memory file.
+
+- **Before #30**, on `main` and on the interim code alike, one unbroken word ran past 30 s; a 64 KB word took about 7.8 s against the hook's 10 s timeout. The cause is two older patterns, the assignment and the credential in a URL, which took quadratic time.
+- **Now** both are bounded and start where a run of name characters starts. Every case takes under 0.6 s for `findSecrets` and `redactSecrets` together; the unbroken word takes about 40 ms.
+- The guard fails closed (V7), so before this a long word **blocked** a legitimate write rather than letting a Secret through. What a timed-out sweep did is not verified.
+- A Seam 1 test pins it: a Write of a 1 MB word followed by a password is denied within 5 s.
+
 ## Open questions for a later investigation
 
-- Can the assignment layer accept more phrasings ("password X", "X as its password", "password for staging is X") without false positives on ordinary prose and code? T11 (no false positives) is the constraint.
+- Can the assignment layer accept more phrasings ("password X", "X as its password", "password for staging is X") without false positives on ordinary prose and code? T11 (no false positives) is the constraint. *#30: yes for the phrasings it was written for, but held-out set 2 shows it doesn't generalise.*
 - Should the 20-character, mixed-classes and 3.5-bit thresholds drop when the token sits right next to a secret word, and what would that cost in false positives (commit hashes, ids, words)?
 - Should a short value right after a secret word be recognised at all, and should passphrases?
 - Any change should be measured with this script before and after, and with the existing false-positive tests in `tests/secret-guard.test.js`.

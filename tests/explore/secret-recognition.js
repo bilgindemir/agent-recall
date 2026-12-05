@@ -8,8 +8,9 @@
 //   node tests/explore/secret-recognition.js [--seed 26] [--count 200] [--designed | --held-out | --held-out-2]
 //
 // Default: the exploration's two phrasings and the three assignment controls. --designed: the phrasings
-// #30's prose layer was designed for. --held-out: phrasings fixed before that layer was written and never
-// tuned on. Values are synthetic and come from a seeded generator (tests/support/secret-values.js), so a run
+// #30's prose layer was designed for. --held-out: phrasings fixed before that layer was written; the
+// improvement cycle tuned on them, so they are now a tuning set. --held-out-2: phrasings fixed before that
+// cycle and never tuned on. Values are synthetic and come from a seeded generator (tests/support/secret-values.js), so a run
 // can be repeated exactly. Nothing is written, and no value is printed: only counts and the properties of
 // the missed values.
 
