@@ -225,7 +225,17 @@ function writeTargets({ words, redirects }) {
   } else if (name === 'eval') {
     code.push(args.join(' '));
   }
-  return { targets, code, cd: name === 'cd' || name === 'pushd' ? operands(args)[0] || null : undefined };
+  // Files the command removes, moves away or touches (#24, ADR 0006). The memory-write check doesn't use them.
+  const changed = [];
+  if (['rm', 'rmdir', 'unlink', 'shred', 'touch', 'truncate'].includes(name)) {
+    for (const a of operands(args)) if (!/^\d+[KMGkmg]?$/.test(a) || name !== 'truncate') changed.push({ file: a });
+  } else if (name === 'mv') {
+    const t2 = targets.find((x) => x.sources);
+    for (const s of (t2 && t2.sources) || []) changed.push({ file: s });
+  } else if (name === 'git' && args[0] === 'rm') {
+    for (const a of operands(args.slice(1))) changed.push({ file: a });
+  }
+  return { targets, code, changed, name, args, cd: name === 'cd' || name === 'pushd' ? operands(args)[0] || null : undefined };
 }
 
 /** Whether a written path, resolved from dir, is a memory file (for a copy into a folder, the copied name). */
@@ -252,6 +262,44 @@ function writesToMemory(command, projectDir, dir, depth) {
   return nested.some((c) => writesToMemory(c, projectDir, cwd, depth + 1));
 }
 
+const resolveFrom = (dir, file) => path.resolve(dir, file.replace(/^~(?=\/|$)/, process.env.HOME || '~'));
+
+/**
+ * Shared shell parsing (#24, ADR 0006): every simple command a shell command visibly runs, with the directory
+ * it runs in, and the absolute paths it visibly writes, removes, moves or touches. Inline shell code
+ * (`sh -c`, `eval`, `$(...)`) is followed. Best effort: what it can't see (a script, a variable) isn't here.
+ * Each caller keeps its own failure policy.
+ */
+function shellEffects(command, projectDir, dir, depth = 0) {
+  const out = { commands: [], paths: [] };
+  if (depth > MAX_DEPTH) return out;
+  const vars = { CLAUDE_PROJECT_DIR: projectDir, PWD: dir };
+  const nested = [];
+  let cwd = dir;
+  for (const simple of simpleCommands(tokenize(command, vars, nested))) {
+    const { targets, code, changed, name, args, cd } = writeTargets(simple);
+    if (name) out.commands.push({ name, args, dir: cwd });
+    for (const { file, sources } of [...targets, ...changed]) {
+      if (!file || file.includes('$(...)') || file.includes('$')) continue;
+      const resolved = resolveFrom(cwd, file);
+      out.paths.push(resolved);
+      for (const s of sources || []) out.paths.push(path.join(resolved, path.basename(s)));
+    }
+    for (const c of code) {
+      const inner = shellEffects(c, projectDir, cwd, depth + 1);
+      out.commands.push(...inner.commands);
+      out.paths.push(...inner.paths);
+    }
+    if (typeof cd === 'string' && !cd.includes('$')) cwd = resolveFrom(cwd, cd);
+  }
+  for (const c of nested) {
+    const inner = shellEffects(c, projectDir, cwd, depth + 1);
+    out.commands.push(...inner.commands);
+    out.paths.push(...inner.paths);
+  }
+  return out;
+}
+
 /** The shell check: a deny reason when the command visibly writes to a memory path, otherwise null. */
 function checkShell(event, env) {
   if (!event || typeof event !== 'object' || !event.tool_input || typeof event.tool_input.command !== 'string') return null;
@@ -266,4 +314,4 @@ function checkShell(event, env) {
   };
 }
 
-module.exports = { checkShell, writesToMemory };
+module.exports = { checkShell, writesToMemory, shellEffects };

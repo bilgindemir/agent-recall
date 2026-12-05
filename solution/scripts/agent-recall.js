@@ -2,7 +2,7 @@
 'use strict';
 // Agent Recall: the single hook entry point. Dispatches on the event's hook_event_name, or on a mode
 // argument for hooks with their own registration (`guard`: the secret guard; `shell`: the best-effort
-// shell check; ADR 0003). No dependencies beyond Node itself, no model or network calls.
+// shell check; ADR 0003; `enforce`: Blocks of checkable Rules, ADR 0004). No dependencies beyond Node itself, no model or network calls.
 
 const fs = require('node:fs');
 
@@ -74,6 +74,7 @@ const postToolParts = [
   quiet((event, env) => require('./lib/recall').onPostTool(event, env)), // End conditions after a shell command (#20, P4)
   quiet((event, env) => require('./lib/folder').onPostTool(event, env)), // folder Memories for the path or command touched (#19)
   quiet((event, env) => require('./lib/lessons').onSuccess(event, env)), // a recovered failure: one Lesson nudge (#23)
+  quiet((event, env) => require('./lib/rules').onBreak(event, env)), // a Break of a checkable Rule: a reminder, then a Block (#24)
 ];
 
 const handlers = {
@@ -135,6 +136,19 @@ function main() {
       } catch {
         verdict = null;
       }
+    }
+    if (verdict && verdict.deny) {
+      process.stderr.write(verdict.deny);
+      process.exitCode = 2;
+    }
+    return;
+  } else if (mode === 'enforce') {
+    // Enforcement of checkable Rules (#24, ADR 0004): its own registration, best effort and fail open, deny or nothing.
+    let verdict = null;
+    try {
+      verdict = require('./lib/rules').checkEnforce(event, process.env);
+    } catch {
+      verdict = null;
     }
     if (verdict && verdict.deny) {
       process.stderr.write(verdict.deny);

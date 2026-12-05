@@ -13,7 +13,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { createFixture } = require('./support/fixture');
 const { findCanaries } = require('./support/canary');
-const { loadEvent, runHook, snapshot } = require('./support/hook');
+const { loadEvent, runHook: runAllHooks, snapshot } = require('./support/hook');
+// This suite covers the secret guard and the shell check; the enforcement registration (#24, ADR 0004)
+// has its own suite (enforce.test.js), so its result is left out here and the counts stay those of this suite's hooks.
+const runHook = (...args) => runAllHooks(...args).filter((r) => !/ enforce$/.test(r.hook.command));
 const { SHAPES, valuesOf, EXPLORATION, CONTROLS, DESIGNED } = require('./support/secret-values');
 
 const BEGIN = '<!-- agent-recall:begin -->';
