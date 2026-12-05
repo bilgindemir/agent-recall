@@ -182,7 +182,7 @@ Verified 2026-12-05 on 2.1.337: 2 attempts in a row, 6 sessions, all assertions 
 
 ## The clean-files scenario (#22, not yet run)
 
-`npm run seam2 -- clean-files --repeat 2` (job 5 P2 and size) runs three sessions on a fixture with the person's own `CLAUDE.md` text:
+`npm run seam2 -- clean-files --repeat 2` (job 5 P2 and size, Haiku, headless **auto** mode, so an edit under `.claude/` can land) runs three sessions on a fixture with the person's own `CLAUDE.md` text:
 - **S1:** `/remember` keeps a migrations Rule.
 - **S2:** the same Rule in other words: still one Memory about migrations (P2), and the memory files are no longer than after S1.
 - **S3:** S1 repeated word for word: the same two checks (size).

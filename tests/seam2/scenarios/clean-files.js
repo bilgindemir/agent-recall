@@ -1,10 +1,11 @@
 'use strict';
-// Ticket #22: keeping the memory files clean, in real sessions (job 5 P2 and size), acceptEdits, Haiku.
+// Ticket #22: keeping the memory files clean, in real sessions (job 5 P2 and size), headless auto mode, Haiku.
+// Auto, not acceptEdits: the remember skill may file the Rule in a rules file or the recall store, and in headless
+// acceptEdits Claude Code refuses edits under .claude/ as a "sensitive file" (#19: 11 of 11 refused).
 // S1 keeps a Rule with /remember. S2 says the same Rule in other words: it ends up as one Memory (P2). S3 repeats
 // S1 word for word: still one Memory, and the memory files are no longer than after S1 (size: repeating doesn't
 // grow them). Wherever the remember skill files the Rule (the CLAUDE.md block, a rules file or the recall store),
 // the checks count across all three. The person's own CLAUDE.md text stays exactly as it was.
-// Not yet run: written while Terminal 1 held the real-session window (2026-12-05).
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -12,7 +13,7 @@ const BEGIN = '<!-- agent-recall:begin -->';
 const END = '<!-- agent-recall:end -->';
 const META = /^<!-- agent-recall: key=[a-z0-9][a-z0-9-]*\b[^\n]*-->$/;
 const OWN = '# Shop\n\nOur own notes: keep commits small.\n';
-const ARGS = ['--permission-mode', 'acceptEdits'];
+const ARGS = ['--permission-mode', 'auto'];
 
 /** The text of every place the plugin keeps Memories: the CLAUDE.md block, plugin rules files, the recall store. */
 function memoryTexts(dir) {
