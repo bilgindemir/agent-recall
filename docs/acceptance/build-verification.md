@@ -188,7 +188,7 @@ So the checks show what the plugin recalled and what Claude Code loaded. They do
 
 **Duplicates.**
 - A rules file's Memory is not repeated by the plugin after any native route, or after the prompt already brought it.
-- If the prompt fallback brings it and a later file tool then loads it natively, Claude Code still attaches it: the plugin can't suppress native loading. It appears twice in that case.
+- If the prompt fallback brings it and a later file tool then loads it natively, Claude Code still attaches it: the plugin can't suppress native loading. It appears twice in that case. The person accepted this as a documented platform limitation (2026-12-05).
 
 **Follow-up findings (2026-12-05; not fixed in #19).**
 - **The Expired notice exposes the whole recall store, indirectly.**
@@ -196,6 +196,6 @@ So the checks show what the plugin recalled and what Claude Code loaded. They do
   - In 12 of 23 `folder-scope` sessions (5 attempts), Claude acted on that by reading `.claude/recall/rules.md` itself, in sessions whose task was elsewhere (docs, src/checkout, migrations). That put every entry in the file in context, Memories for unrelated folders included. Claude then tried 11 edits of the file to remove the Expired entry.
   - The plugin injected nothing it shouldn't. The exposure comes from Claude's own read, prompted by the notice.
   - It costs context, and it brings Memories outside the Scope of the task.
-  - A possible fix: let the notice give what's needed to remove the entry (the line, the key, the file), so that Claude needn't open the store. It needs its own ticket (#20's area).
+  - Follow-up: [#32](https://github.com/bilgindemir/agent-recall/issues/32) (approved 2026-12-05). The Expired, Stale, leftover and conflict notices will give the entry's line range, so Claude reads only that range before the visible edit, and won't ask for a retirement mid-task when the task is elsewhere. Whether a ranged read lets the edit through is to be verified there. The storage layout is not changed.
 - **The edit was refused.** In headless acceptEdits, Claude Code refused all 11 of Claude's edits of `.claude/recall/rules.md` as a "sensitive file", so the Expired entry stayed. Removing an Expired Rule this way needs permission in that mode (#27).
 - **A `cd` into a folder followed by a write is refused.** In headless acceptEdits, Claude Code 2.1.337 refused `cd migrations && sed -i …` before it ran, although both commands were allowed. A refused command gets no PostToolUse, so the plugin can say nothing after it. The plugin still reads `cd <dir> &&` in a command, for modes where such a command is approved and runs.
