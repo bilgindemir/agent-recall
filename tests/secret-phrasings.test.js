@@ -139,9 +139,9 @@ function put(ctx, rel, content) {
 }
 const wrap = (rel, text) => (rel === 'CLAUDE.md' ? `# Shop\n\n${BEGIN}\n${text}\n${END}\n` : `${text}\n`);
 
-function write(ctx, rel, content) {
+function write(ctx, rel, content, env) {
   const event = loadEvent('pre-tool-write', { projectDir: ctx.fx.dir, overrides: { tool_input: { file_path: abs(ctx, rel), content } } });
-  const results = runHook(event, { projectDir: ctx.fx.dir, dataDir: ctx.dataDir });
+  const results = runHook(event, { projectDir: ctx.fx.dir, dataDir: ctx.dataDir, env });
   assert.equal(results.length, 1, 'exactly one guard hook runs for Write');
   return results[0];
 }
@@ -293,7 +293,8 @@ test('no new false positives: ordinary prose about passwords, tokens and keys wi
   }
   assert.deepEqual(flagged, [], 'no objection to ordinary prose');
   const block = ORDINARY_PROSE.join('\n');
-  assert.equal(write(ctx, 'CLAUDE.md', wrap('CLAUDE.md', block)).status, 0, 'no objection in the CLAUDE.md block');
+  // 67 lines, past the block's size budget (#22): raised for this write, which checks the secret guard only.
+  assert.equal(write(ctx, 'CLAUDE.md', wrap('CLAUDE.md', block), { AGENT_RECALL_BLOCK_LINES: '1000' }).status, 0, 'no objection in the CLAUDE.md block');
 });
 
 test('no new false positives: the sweep keeps ordinary prose byte for byte, with no notice', (t) => {

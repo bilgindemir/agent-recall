@@ -105,7 +105,7 @@ function onPostTool(event, env) {
   const candidates = [];
   // Checkable folder Memories from the recall store, after recall's checks (well formed, no Secret, no conflict,
   // not loaded natively, lifecycle Active).
-  const { ok } = checkedEntries(projectDir, env);
+  const { ok, nativeNotApplying } = checkedEntries(projectDir, env);
   ok.forEach((e, order) => {
     if (NOT_A_FOLDER_SCOPE.has(e.scope)) return;
     const byPath = paths.some((p) => inScope(p, e.scope));
@@ -129,6 +129,7 @@ function onPostTool(event, env) {
     const known = loadKnownValues(projectDir, env);
     for (const e of f.entries) {
       if (findSecrets(e.visible, known).length) continue; // never a Secret, even from a rules file the sweep hasn't cleaned yet
+      if (nativeNotApplying.has(`${f.rel}\0${e.key}`)) continue; // #22: a key in conflict, or a leftover of a move
       candidates.push({ id: hex('rules-entry', f.rel, e.key, e.visible), visible: e.visible, rank, order: 1000 + order });
     }
   });
