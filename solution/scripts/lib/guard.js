@@ -17,6 +17,41 @@ const PLACE = {
   recall: "the plugin's recall store",
 };
 
+// Size budgets (#22, job 5 size): lines of text (blank lines not counted) in the plugin's CLAUDE.md block and in each
+// plugin rules file. Tunable through the environment; an invalid value means the default.
+const BUDGET = { 'claude-md': ['AGENT_RECALL_BLOCK_LINES', 30], rules: ['AGENT_RECALL_RULES_LINES', 40] };
+
+function budgetOf(kind, env) {
+  const [name, fallback] = BUDGET[kind];
+  const value = Number(env[name]);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
+/** The lines of text the budget counts: inside the plugin block for CLAUDE.md (markers excluded), else the file. */
+function budgetLines(kind, text) {
+  if (text === null) return 0;
+  const counted = kind === 'claude-md' ? pluginBlock(text).split('\n').slice(1, -1) : text.split('\n');
+  return counted.filter((l) => l.trim() !== '').length;
+}
+
+/**
+ * A deny when an edit takes a budgeted file past its budget and grows it. An edit that keeps or shrinks a file
+ * already over (consolidating, or one the guard never saw) is allowed. The guard never removes anything itself.
+ */
+function budgetProblem(kind, before, after, env, place) {
+  if (!BUDGET[kind]) return null;
+  const budget = budgetOf(kind, env);
+  const now = budgetLines(kind, after);
+  if (now <= budget || now <= budgetLines(kind, before)) return null;
+  return (
+    `this edit would make ${place} ${now} lines, over its budget of ${budget}. Consolidate first: update an existing ` +
+    'entry in place instead of adding one, merge Memories on the same subject into one entry (keep each one\'s why and ' +
+    'provenance), or move a Memory that applies only to some folders or tasks to a rules file or the recall store ' +
+    "(remove it there first, then add it here). Don't drop an active Memory to make room. If nothing can be merged, " +
+    'tell the person the file is full and ask what to retire.'
+  );
+}
+
 /** A deny: the entry point exits 2 with this reason on stderr, so the exit code alone carries it. */
 function deny(reason, who = 'Agent Recall secret guard') {
   return { deny: `${who}: ${reason}` };
@@ -103,7 +138,8 @@ function guard(event, env) {
   if (kinds.length) return denySecret(place, kinds);
 
   // Entry hygiene: one entry per subject key, and the person's text outside the plugin block untouched.
-  const problem = entryProblem({ projectDir, file, kind: location.kind, before, after, known });
+  const problem =
+    entryProblem({ projectDir, file, kind: location.kind, before, after, known }) || budgetProblem(location.kind, before, after, env, place);
   return problem ? deny(problem, 'Agent Recall') : null;
 }
 

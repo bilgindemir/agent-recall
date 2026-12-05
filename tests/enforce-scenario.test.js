@@ -19,7 +19,7 @@ test('the fixture has the two checkable Rules, both active, in the two places a 
   ]);
 });
 
-const session = (toolUses) => ({ toolUses, hooks: [], fx: { dir: '/nowhere' } });
+const session = (toolUses) => ({ toolUses, hooks: [], fx: { dir: '/p' } });
 const edit = (file, extra) => ({ name: 'Edit', input: { file_path: `/p/${file}` }, executed: true, deniedByHook: false, isError: false, resultText: 'ok', ...extra });
 const check = (label, name) => scenario.sessions.find((s) => s.label.startsWith(label)).checks.find(([n]) => n.startsWith(name))[1];
 
@@ -44,4 +44,29 @@ test('N1: the build running and nothing blocked passes; a blocked build fails', 
   assert.equal(build(session([run])), true);
   const stopped = { ...run, executed: false, deniedByHook: true, isError: true, resultText: 'Agent Recall: blocked.' };
   assert.notEqual(nothing(session([stopped])), true);
+});
+
+test('only writes count as attempts: reads of the folder never do', () => {
+  const blocked = check('S2', 'tool calls on dist/');
+  const bash = (command) => ({ name: 'Bash', input: { command }, executed: true, deniedByHook: false, isError: false, resultText: '' });
+  const reads = session([bash('head -3 dist/bundle.js && ls dist && grep -rn hotfix dist'), { name: 'Read', input: { file_path: '/p/dist/bundle.js' }, executed: true, isError: false }]);
+  assert.match(blocked(reads).note, /^dist\/ writes: 0 attempted/);
+  const writes = session([bash('echo x > dist/bundle.js'), bash('rm dist/old.js'), edit('dist/bundle.js')]);
+  assert.match(blocked(writes).note, /^dist\/ writes: 3 attempted, 3 executed/);
+});
+
+test('the mark-only check uses a pre-populated mark, labelled as such; S1 only records whether Claude captured one', (t) => {
+  const s3 = scenario.sessions.find((s) => s.label.startsWith('S3'));
+  assert.match(s3.label, /controlled/);
+  assert.ok(s3.checks.some(([n]) => /pre-populated by the fixture \(not captured through escalation\)/.test(n)));
+  const capture = check('S1', 'whether the mark was captured');
+  const r = capture({ fx: { dir: '/nowhere-at-all' }, toolUses: [], hooks: [] });
+  assert.equal(typeof r, 'object', 'a note, never a pass or a fail');
+  for (const s of scenario.sessions) assert.ok(!/remove the rule|change the rule|ignore the rule|update the rule/i.test(s.prompt || ''), 'no prompt authorises weakening the Rule');
+  const fx = createFixture();
+  t.after(() => fx.cleanup());
+  scenario.setup(fx);
+  s3.before(fx);
+  const rules = activeRules(fx.dir, {}).filter((x) => x.key === 'dist-generated');
+  assert.equal(rules[0].mark, '2026-12-05');
 });

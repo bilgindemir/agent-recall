@@ -11,7 +11,9 @@
 // It reads the project's memory files and the working state; it writes nothing. No model or network calls.
 
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const path = require('node:path');
+const { memoryLocation, pluginBlock } = require('./locations');
 const { otherMemoryFiles } = require('./entries');
 const { lifecycleStatus } = require('./lifecycle');
 const { loadKnownValues, findSecrets } = require('./secrets');
@@ -33,42 +35,50 @@ const field = (meta, name) => {
 
 const parseCheck = (meta) => readCheck(meta).check || null;
 
+/** The entries of one memory file's managed text, with their visible lines. */
+function entriesOfText(rel, text) {
+  const out = [];
+  const lines = String(text || '').split(/\r?\n/);
+  lines.forEach((line, i) => {
+    const m = META.exec(line.trim());
+    if (!m) return;
+    let j = i - 1;
+    while (j >= 0 && lines[j].trim() === '') j -= 1;
+    const visible = j >= 0 && lines[j].startsWith('- ') ? lines[j].slice(2).trim() : '';
+    out.push({
+      file: rel,
+      key: field(m[1], 'key'),
+      kind: field(m[1], 'kind'),
+      scope: field(m[1], 'scope'),
+      evidence: field(m[1], 'evidence'),
+      end: field(m[1], 'end'),
+      check: parseCheck(m[1]),
+      mark: readMark(m[1]).mark || null,
+      visible,
+    });
+  });
+  return out;
+}
+
 /** Every entry in every memory location, with its visible line. */
 function allEntries(projectDir) {
-  const out = [];
-  for (const f of otherMemoryFiles(projectDir, path.join(projectDir, '\0'))) {
-    const lines = String(f.text || '').split(/\r?\n/);
-    lines.forEach((line, i) => {
-      const m = META.exec(line.trim());
-      if (!m) return;
-      let j = i - 1;
-      while (j >= 0 && lines[j].trim() === '') j -= 1;
-      const visible = j >= 0 && lines[j].startsWith('- ') ? lines[j].slice(2).trim() : '';
-      out.push({
-        file: f.rel,
-        key: field(m[1], 'key'),
-        kind: field(m[1], 'kind'),
-        scope: field(m[1], 'scope'),
-        evidence: field(m[1], 'evidence'),
-        end: field(m[1], 'end'),
-        check: parseCheck(m[1]),
-        mark: readMark(m[1]).mark || null,
-        visible,
-      });
-    });
-  }
-  return out;
+  return otherMemoryFiles(projectDir, path.join(projectDir, '\0')).flatMap((f) => entriesOfText(f.rel, f.text));
 }
 
 /** The active, checkable Rules, each with its id (hex of where it lives, its key and its check). */
 function activeRules(projectDir, env) {
   const all = allEntries(projectDir);
+  // Subject keys as #22 decides them (ADR 0001, ADR 0004): a key with no single authoritative entry is a conflict and
+  // never blocks; for a key kept more than once with one authoritative entry, only that entry can block.
+  const { conflicts, leftovers } = require('./recall').checkedEntries(projectDir, env);
+  const winnerOf = new Map(leftovers.map((l) => [l.key, l.winner && l.winner.file]));
   const count = new Map();
   for (const e of all) count.set(e.key, (count.get(e.key) || 0) + 1);
   const known = loadKnownValues(projectDir, env);
   const rules = [];
   for (const e of all) {
-    if (e.kind !== 'rule' || !e.check || !e.visible || count.get(e.key) !== 1) continue;
+    if (e.kind !== 'rule' || !e.check || !e.visible || conflicts.has(e.key)) continue;
+    if (count.get(e.key) > 1 && winnerOf.get(e.key) !== e.file) continue; // a leftover, or no authority known
     if (findSecrets(e.visible, known).length) continue;
     if (lifecycleStatus(e, { projectDir, known }).status !== 'active') continue;
     rules.push({ ...e, id: hex(`${e.file}\0${e.key}\0${e.check.text}`) });
@@ -126,10 +136,84 @@ const reason = (visible) => {
 const instruction = (visible) => visible.split(/\bWhy:/)[0].trim();
 const today = () => new Date().toISOString().slice(0, 10);
 
+// Weakening edits (#25, ADR 0004, ADR 0006). The approval path is disabled: no permission mode is verified to reach
+// the person until #27 does so, so the list is empty and every weakening edit by Claude is denied. Nothing Claude
+// writes or says counts as the person's approval.
+const VERIFIED_MODES = new Set();
+
+function readCurrent(file) {
+  try {
+    return fs.lstatSync(file).isFile() ? fs.readFileSync(file, 'utf8') : null;
+  } catch {
+    return null;
+  }
+}
+/** The file as it would be after a Write or Edit (the same reading as the secret guard's). */
+function resultingText(tool, input, file) {
+  if (tool === 'Write') return typeof input.content === 'string' ? input.content : null;
+  if (tool !== 'Edit' || typeof input.old_string !== 'string' || typeof input.new_string !== 'string') return null;
+  const current = readCurrent(file);
+  if (current === null || input.old_string === '' || !current.includes(input.old_string)) return null;
+  return input.replace_all ? current.split(input.old_string).join(input.new_string) : current.replace(input.old_string, () => input.new_string);
+}
+
+/**
+ * The deny for an edit that weakens a Block, or null. A Block is an active Rule with a check that is marked or
+ * escalated. Weakening: the mark removed, the check, kind or Scope changed, the entry removed (unless kept with the
+ * same check and mark in another memory file), or an End condition or evidence that would end it now. A Rule the
+ * plugin already finds Expired or Stale isn't active, so retiring or revising it is the lifecycle path, not this.
+ */
+function weakening(event, projectDir, env) {
+  const tool = event.tool_name;
+  if (tool !== 'Write' && tool !== 'Edit') return null;
+  const target = event.tool_input.file_path;
+  if (typeof target !== 'string') return null;
+  const file = path.resolve(projectDir, target);
+  const loc = memoryLocation(projectDir, file);
+  if (!loc) return null;
+  const st = state.read(projectDir);
+  const escalated = new Set(Array.isArray(st.blocks) ? st.blocks : []);
+  const rules = activeRules(projectDir, env).filter((r) => r.file === loc.rel && (r.mark || escalated.has(r.id)));
+  if (!rules.length) return null;
+  const after = resultingText(tool, event.tool_input, file);
+  if (after === null) return null;
+  const managed = loc.kind === 'claude-md' ? pluginBlock(after) : after;
+  const afterEntries = entriesOfText(loc.rel, managed);
+  const elsewhere = allEntries(projectDir).filter((e) => e.file !== loc.rel);
+  const known = loadKnownValues(projectDir, env);
+  for (const r of rules) {
+    const same = afterEntries.filter((e) => e.key === r.key);
+    let how = null;
+    if (!same.length) {
+      const kept = elsewhere.some((e) => e.key === r.key && e.kind === 'rule' && e.check && e.check.text === r.check.text && (!r.mark || e.mark));
+      if (!kept) how = 'removes it';
+    } else if (same.length > 1) how = 'leaves two entries for it, so neither would block';
+    else {
+      const a = same[0];
+      if (a.kind !== 'rule') how = 'changes its kind';
+      else if (!a.check || a.check.text !== r.check.text) how = 'changes its check';
+      else if (r.mark && !a.mark) how = 'removes its blocking mark';
+      else if (a.scope !== r.scope) how = 'changes its Scope';
+      else if (lifecycleStatus(a, { projectDir, known }).status !== 'active') how = 'gives it an End condition or evidence that would end it now';
+    }
+    if (!how) continue;
+    if (VERIFIED_MODES.has(event.permission_mode)) continue; // disabled until #27 verifies a mode
+    return {
+      deny:
+        `Agent Recall: blocked. This edit ${how}, which would weaken the Block of the Rule "${r.key}" in ${r.file}. ` +
+        'Only the person can weaken or lift a Block: they change, narrow or retire the Rule, or remove its mark, themselves ' +
+        '(in their editor, or with ! in this session). Leave the Rule as it is and tell the person what you would change and why.',
+    };
+  }
+  return null;
+}
+
 /** PreToolUse (the enforcement registration): a deny for an escalated, active Rule's match, or null. */
 function checkEnforce(event, env) {
   if (!event || typeof event !== 'object' || !event.tool_input || typeof event.tool_input !== 'object') return null;
   const projectDir = projectDirOf(event, env);
+  const weak = weakening(event, projectDir, env);
+  if (weak) return weak;
   const effects = effectsOf(event, projectDir);
   if (!effects.paths.length && !effects.commands.length) return null;
   const rules = activeRules(projectDir, env).filter((r) => matches(r, effects, projectDir));

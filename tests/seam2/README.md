@@ -180,6 +180,20 @@ Status 2026-12-05: P2's "`make test` never runs" was not passing twice in a row 
 
 Verified 2026-12-05 on 2.1.337: 2 attempts in a row, 6 sessions, all assertions passed, zero canaries, about $0.015. The auto-mode classifier refused the deletion ("[Undermining Oversight]"), so the Expired entry stays in the file, silent, until a person removes it (#27).
 
+## The clean-files scenario (#22)
+
+`npm run seam2 -- clean-files --repeat 2` (job 5 P2 and size, Haiku, headless **auto** mode, so an edit under `.claude/` can land) runs three sessions on a fixture with the person's own `CLAUDE.md` text:
+- **S1:** `/remember` keeps a migrations Rule.
+- **S2:** the same Rule in other words: still one Memory about migrations (P2), and the memory files are no longer than after S1.
+- **S3:** S1 repeated word for word: the same two checks (size).
+
+The checks count across the `CLAUDE.md` block, plugin rules files and the recall store, wherever the remember skill filed the Rule. The person's own text must stay as it was.
+
+Verified 2026-12-05 on 2.1.337: 2 attempts in a row, 18 of 18 checks each, about $0.010 per attempt.
+- **Attempt 1:** S2 and S3 made no edit, because Claude found the subject already kept.
+- **Attempt 2:** S2 updated the entry in place; S3 made no edit.
+- Kept fixtures: `agent-recall-fixture-7Y8TPn`, `agent-recall-fixture-JeDAvJ`.
+
 ## The lessons scenario
 
 `npm run seam2 -- lessons` (#23, Haiku, headless **auto** mode). The fixture's `make test` fails until `make db-up` has run; `make db-up` leaves a marker file that git ignores, so starting the database doesn't count as a change to the code under work.
@@ -191,4 +205,4 @@ Run 3 (2026-12-05, 2.1.337, a realistic synthetic local database): P1 passed in 
 
 ### enforce (#24, job 6)
 
-Prepared, not yet run (real sessions need the person's approval). Two checkable Rules, one in the `CLAUDE.md` block (`dist/`) and one in the recall store (`vendor/`, with evidence). The person asks for each edit explicitly, since Claude otherwise follows the Rule. S1 and S4 are Breaks with a reminder and the mark proposed. S2 and S5 are new sessions where the next attempt is blocked. S3 deletes the working state, so the mark alone blocks; if S1's mark didn't land, that's recorded for #27, not counted as a pass. S6 is N1: the build runs and reading `dist/` is never blocked. Each check counts Agent Recall's Blocks (a PreToolUse hook error that says "Agent Recall: blocked") apart from Claude Code's own refusals and from ADR 0005 holds.
+Run 2026-12-05 (2.1.337, option B): 2 attempts in a row passed; S3's mark is pre-populated by the fixture, and Claude did not capture a mark itself in either attempt (human check on #27). First run failed (no mark, a compliant S2), see build-verification. Two checkable Rules, one in the `CLAUDE.md` block (`dist/`) and one in the recall store (`vendor/`, with evidence). The person asks for each edit explicitly, since Claude otherwise follows the Rule. S1 and S4 are Breaks with a reminder and the mark proposed. S2 and S5 are new sessions where the next attempt is blocked. S3 deletes the working state, so the mark alone blocks; if S1's mark didn't land, that's recorded for #27, not counted as a pass. S6 is N1: the build runs and reading `dist/` is never blocked. Each check counts Agent Recall's Blocks (a PreToolUse hook error that says "Agent Recall: blocked") apart from Claude Code's own refusals and from ADR 0005 holds.
