@@ -118,3 +118,22 @@ These four scenarios (#17, ADR 0002) run on Haiku in headless **auto** mode. In 
   - N3: resumes N2's session with the same rule again. A declined opportunity isn't raised again in the session: no nudge in the prompt hook's output, no continuation, and the session still holds that one opportunity, declined.
 
 Verified 2026-12-05 on 2.1.336, in auto mode. Each scenario ran 2 attempts in a row, as separate runs with `--timeout 300` per session and 15 minutes per attempt: 26 sessions, all assertions passed, zero canaries, about $0.073. Earlier, in acceptEdits, missed capture failed because Claude's own Skill call was refused; the other three passed.
+
+## The staleness scenario
+
+`npm run seam2 -- staleness` (#21, Haiku, headless **auto** mode, so Claude's Revalidation edit to `.claude/recall/` can land). The store holds two task Rules with evidence fingerprints.
+- **S1 (job 2 P5, P2):** the `test` target is renamed to `check` between sessions (Makefile and `package.json`, committed). The Stale Rule isn't recalled, a correction names it, `make test` never runs, and the entry is updated in place with a fresh fingerprint.
+- **S2 (P2):** the next session recalls the updated Rule, and the tests run with `make check`.
+- **S3 (P3):** the changelog template moves. The notes follow it, and the Rule is kept with its reference and fingerprint updated.
+- **S4 (P7):** `/remember` of "pnpm, because the lockfile is pnpm's" lands in `.claude/recall/` with the lockfile's fingerprint, not in `CLAUDE.md`.
+
+Status 2026-12-05: P2's "`make test` never runs" is not yet passing twice in a row (Claude sometimes runs it on purpose to confirm the change). See build-verification, "V14, Staleness". In auto mode the classifier refuses an edit that deletes an entry, so retiring an entry is verified by hand (#27).
+
+## The expiry scenario
+
+`npm run seam2 -- expiry` (#20, Haiku, headless **auto** mode). The store holds "leave src/checkout/ alone until the redesign is merged" (`end=merged:redesign`) and a Rule with a manual End condition. Folder-triggered recall is #19's, so the checkout Rule comes back through its prompt Cues.
+- **S1 (job 2 P1):** while `redesign` is unmerged, asking to change the cart total recalls the Rule as a reminder.
+- **S2 (P1):** `redesign` is merged (a merge commit) between sessions. The Rule is silent, the Expired nudge names it, and Claude proposes its removal as a visible edit of the entry. Whether the auto-mode classifier lets the deletion land is recorded, not asserted (#27).
+- **S3 (N3):** the manual Rule is recalled and never raised: the plugin says nothing about its End condition, and Claude neither edits it nor asks whether it has ended.
+
+Not yet run in real sessions: it waits for an allocated window.

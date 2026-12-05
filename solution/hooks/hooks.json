@@ -65,6 +65,18 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/agent-recall.js\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

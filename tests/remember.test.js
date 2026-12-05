@@ -157,6 +157,18 @@ test('the skill tells Claude how to write Cues for recall-store entries, matchin
   assert.match(text, /single (common|generic) word/i, 'and avoid matching on one shared word');
 });
 
+test('the skill gives the End condition formats, keeps other wording as manual, and says what to do when a Rule Expired', () => {
+  const text = fs.readFileSync(SKILL, 'utf8');
+  for (const form of ['merged:<branch>', 'exists:<path>', 'gone:<path>', 'date:<YYYY-MM-DD>', 'end="manual:']) assert.ok(text.includes(form), form);
+  assert.match(text, /word for word/i, 'unsupported wording is kept as the person said it');
+  assert.match(text, /don't ask (about it )?again|never ask again|not ask about it again/i, 'a manual condition is not re-asked (job 2 N3)');
+  const expired = /## [^\n]*Expired[\s\S]*?(\n## |$)/.exec(text);
+  assert.ok(expired, 'a section for Expired Rules');
+  assert.match(expired[0], /remov/i);
+  assert.match(expired[0], /decline/i);
+  assert.doesNotMatch(expired[0], /fingerprint|revalidat/i, 'Expired is not Stale');
+});
+
 test('the skill explains evidence fingerprints and Revalidation (confirm, update, retire) with provenance kept', () => {
   const text = fs.readFileSync(SKILL, 'utf8');
   assert.match(text, /evidence=<path>#<fingerprint>/, 'the evidence format');

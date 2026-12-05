@@ -4,7 +4,8 @@
 //   The fingerprint is the first 16 hex characters of the sha256 of the file's content. Evidence that changed,
 //   is missing, isn't a regular file inside the project, has no valid fingerprint, or can't be checked makes the
 //   Memory Stale ("evidence that can't be checked counts as Stale").
-// - Expired (#20): End conditions are evaluated in the same step; that check joins CHECKS below.
+// - Expired (#20): the Rule's End condition (`end=<type>:<value>`, lib/endconditions.js) is met. An End condition
+//   that can't be evaluated counts as not met. Expired comes first: a Rule that has ended needs no Revalidation.
 // A secret-bearing file is never fingerprinted: as evidence it counts as uncheckable.
 // Everything works from the project files alone: no working state is read.
 
@@ -12,6 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { findSecrets } = require('./secrets');
+const { endMet } = require('./endconditions');
 
 const MAX_EVIDENCE_BYTES = 2 * 1024 * 1024;
 const FINGERPRINT = /^[0-9a-f]{16}$/;
@@ -94,8 +96,13 @@ function evidenceCheck(entry, { projectDir, known }) {
   return null;
 }
 
-// The checks, in order; the first one that objects decides. #20 adds the End-condition check here.
-const CHECKS = [evidenceCheck];
+/** The End-condition check: null while the Rule applies, else { status: 'expired', end }. */
+function endCheck(entry, { projectDir }) {
+  return entry.end && endMet(entry.end, projectDir) ? { status: 'expired', end: entry.end } : null;
+}
+
+// The checks, in order; the first one that objects decides.
+const CHECKS = [endCheck, evidenceCheck];
 
 /** { status: 'active' } or the first objection: { status: 'stale' | 'expired', ... }. */
 function lifecycleStatus(entry, ctx) {
