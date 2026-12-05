@@ -330,4 +330,43 @@ function onBreak(event, env) {
   return { context: lines.join('\n') };
 }
 
-module.exports = { checkEnforce, onBreak, parseCheck, activeRules };
+/**
+ * A Block that lapsed (#25 review, options A and B): a Rule that was blocking (marked, or escalated in the working
+ * state) and is now Stale or Expired. N7 stands, so it no longer blocks; the person is told once per lifecycle
+ * transition, in a message they see, which Rule and which condition changed. Nothing is inferred about why or by
+ * whom, nothing blocks, no Memory or evidence file is touched; only hex ids go in the working state.
+ */
+function onLapse(event, env) {
+  if (!event || typeof event !== 'object') return null;
+  const projectDir = projectDirOf(event, env);
+  const st = state.read(projectDir);
+  const escalated = new Set(Array.isArray(st.blocks) ? st.blocks : []);
+  const candidates = allEntries(projectDir).filter((e) => e.kind === 'rule' && e.check && (e.mark || escalated.has(hex(`${e.file}\0${e.key}\0${e.check.text}`))));
+  if (!candidates.length) return null;
+  const { conflicts } = require('./recall').checkedEntries(projectDir, env);
+  const known = loadKnownValues(projectDir, env);
+  const told = new Set(Array.isArray(st.lapsed) ? st.lapsed : []);
+  const lines = [];
+  for (const e of candidates) {
+    if (conflicts.has(e.key)) continue;
+    const status = lifecycleStatus(e, { projectDir, known });
+    if (status.status === 'active') continue;
+    const transition = hex(['lapse', e.file, e.key, e.check.text, status.status, e.evidence, e.end].join('\0'));
+    if (told.has(transition)) continue;
+    told.add(transition);
+    const what =
+      status.status === 'expired'
+        ? `is Expired: its End condition ${e.end} is met`
+        : `is Stale: its evidence ${status.evidence} ${status.why}`;
+    lines.push(
+      `Agent Recall: the Block of the Rule "${e.key}" in ${e.file} is no longer active, because the Rule ${what}. ` +
+        'A Stale or Expired Rule does not block. To keep the Block, revalidate the Rule (confirm or update it); to end it for good, retire the Rule.',
+    );
+  }
+  if (!lines.length) return null;
+  st.lapsed = [...told].slice(-MAX_BREAKS);
+  state.write(projectDir, st);
+  return { systemMessage: lines.join(' ') };
+}
+
+module.exports = { checkEnforce, onBreak, onLapse, parseCheck, activeRules };

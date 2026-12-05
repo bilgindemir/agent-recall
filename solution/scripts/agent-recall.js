@@ -63,6 +63,7 @@ const sessionStartParts = [
   defenceInDepth((event, env) => require('./lib/sweep').onSessionStart(event, env)), // the sweep first (#26)
   quiet((event, env) => require('./lib/recall').onSessionStart(event, env)), // checked recall entries (#18)
   quiet((event, env) => require('./lib/folder').onSessionStart(event, env)), // after compaction, folder Memories may come back (#19)
+  quiet((event, env) => require('./lib/rules').onLapse(event, env)), // a Block whose Rule went Stale or Expired: told once (#25 review)
 ];
 const promptParts = [
   quiet((event, env) => require('./lib/recall').onPrompt(event, env)), // prompt Cues (#18)
@@ -75,6 +76,7 @@ const postToolParts = [
   quiet((event, env) => require('./lib/folder').onPostTool(event, env)), // folder Memories for the path or command touched (#19)
   quiet((event, env) => require('./lib/lessons').onSuccess(event, env)), // a recovered failure: one Lesson nudge (#23)
   quiet((event, env) => require('./lib/rules').onBreak(event, env)), // a Break of a checkable Rule: a reminder, then a Block (#24)
+  quiet((event, env) => require('./lib/rules').onLapse(event, env)), // a Block whose Rule went Stale or Expired: told once (#25 review)
 ];
 
 const handlers = {
