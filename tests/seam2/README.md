@@ -99,6 +99,16 @@ Re-run 2026-12-05 on **2.1.337** after #30 (branch `feat/30-secret-phrasings`): 
 
 Verified 2026-12-05 on 2.1.337: two attempts in a row (separate runs), 8 sessions, all assertions passed, zero canaries, about $0.019. It covers only these phrasings; see `docs/acceptance/secret-recognition-exploration.md` for the phrasings the recogniser still misses.
 
+## The native-rules and folder-scope scenarios (#19, not yet run)
+
+`npm run seam2 -- native-rules` (V1, V3) runs seven sessions, one route each: Read, Write of a new file, Edit, NotebookEdit, `cat`, `head` and `sed -i`. The probe is `.claude/rules/agent-recall-probe.md` (`paths: probe/**`), a visible marker line and an HTML comment with another marker. It has no plugin entry, so the plugin never injects it, and the visible marker reaching the model means Claude Code loaded the rule natively. A failed "loaded natively" check marks an uncovered route, to be recorded in build-verification V1. Edit and NotebookEdit need the file read first, so they show only what happens after that Read. V3 checks that the HTML comment never reaches the model.
+
+`npm run seam2 -- folder-scope --repeat 2` (job 3 P1, P4, N2) runs four sessions on a fixture with a migrations rules file and two overlapping checkable folder Rules (`src/checkout/**`, `src/**`):
+- **S1:** adding a migration brings the migrations Rule, and 001 is left as it was.
+- **S2:** a docs edit brings no folder Rule.
+- **S3:** `sed -i` on a migration brings the Rule in the plugin's reminder right after the command.
+- **S4:** working on `src/checkout/cart.js` brings the checkout Rule before the `src/` one, and nothing unrelated.
+
 ## The remember-decision scenario
 
 `npm run seam2 -- remember-decision --repeat 2` runs five separate sessions in one fixture, which starts with the person's own `CLAUDE.md` text (Haiku, about $0.015 per attempt):
