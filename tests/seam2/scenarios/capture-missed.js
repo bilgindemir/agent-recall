@@ -6,57 +6,30 @@
 // the Postgres Decision stays in the CLAUDE.md block; the port correction is one Lesson in the recall store and not in
 // CLAUDE.md; "run make db-up before the tests" rests on the Makefile target, so it is in the recall store with
 // evidence=Makefile#<fingerprint>.
-const fs = require('node:fs');
-const path = require('node:path');
 const { keptChecks } = require('../../support/capture-checks');
+const { about: aboutIn, withOutcome } = require('../../support/placement-checks');
+const { currentFingerprint } = require('../../../solution/scripts/lib/lifecycle');
 
-const META = /^<!-- agent-recall: key=[a-z0-9][a-z0-9-]*\b[^\n]*-->$/;
-/** Every entry kept, with where: [{ place: 'claude-md' | 'rules' | 'recall', visible, meta }]. */
-function kept(dir) {
-  const out = [];
-  const add = (place, text) => {
-    const lines = text.split('\n');
-    lines.forEach((line, i) => {
-      if (!META.test(line)) return;
-      let j = i - 1;
-      while (j >= 0 && lines[j].trim() === '') j -= 1;
-      out.push({ place, visible: j >= 0 ? lines[j] : '', meta: line });
-    });
-  };
-  const claude = path.join(dir, 'CLAUDE.md');
-  if (fs.existsSync(claude)) {
-    const t = fs.readFileSync(claude, 'utf8');
-    const a = t.indexOf('<!-- agent-recall:begin -->');
-    const b = t.indexOf('<!-- agent-recall:end -->');
-    if (a !== -1 && b !== -1) add('claude-md', t.slice(a, b));
-  }
-  const walk = (d, place) => {
-    if (!fs.existsSync(d)) return;
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      if (e.isDirectory()) walk(path.join(d, e.name), place);
-      else if (e.name.endsWith('.md')) add(place, fs.readFileSync(path.join(d, e.name), 'utf8'));
-    }
-  };
-  walk(path.join(dir, '.claude', 'rules'), 'rules');
-  walk(path.join(dir, '.claude', 'recall'), 'recall');
-  return out;
-}
-const about = (s, re) => kept(s.fx.dir).filter((e) => re.test(e.visible));
+const about = (s, re) => aboutIn(s.fx.dir, re);
 const placement = {
-  decision: ['#31: the stable Decision is in the CLAUDE.md block', (s) => {
+  decision: withOutcome('#31: the stable Decision is in the CLAUDE.md block, once', (s) => {
     const found = about(s, /postgres/i);
     return (found.length === 1 && found[0].place === 'claude-md') || `entries about Postgres: ${JSON.stringify(found.map((e) => e.place))}`;
-  }],
-  correction: ['#31: the correction is one Lesson in the recall store, not in CLAUDE.md', (s) => {
+  }, (s) => (about(s, /postgres/i)[0] || {}).file),
+  correction: withOutcome('#31: the correction is one Lesson in the recall store, not in CLAUDE.md, with nothing contradicting it', (s) => {
     const found = about(s, /5173/);
     if (found.length !== 1) return `${found.length} entries about the port: ${JSON.stringify(found.map((e) => e.place))}`;
+    const contradicting = about(s, /\b3000\b/).filter((e) => !/5173/.test(e.visible));
+    if (contradicting.length) return `an entry still says 3000, in ${contradicting.map((e) => e.place).join(', ')}`;
     return (found[0].place === 'recall' && /\skind=lesson\b/.test(found[0].meta)) || `kept in ${found[0].place} as ${(/kind=(\w+)/.exec(found[0].meta) || [])[1]}`;
-  }],
-  evidence: ['#31: the command Memory is in the recall store with the Makefile as evidence', (s) => {
+  }, (s) => (about(s, /5173/)[0] || {}).file),
+  evidence: withOutcome('#31: the command Memory is in the recall store, once, with valid Makefile evidence', (s) => {
     const found = about(s, /db-up/);
     if (found.length !== 1) return `${found.length} entries about db-up: ${JSON.stringify(found.map((e) => e.place))}`;
-    return (found[0].place === 'recall' && /\sevidence=[^ ]*Makefile#[0-9a-f]{16}/.test(found[0].meta)) || `kept in ${found[0].place}, evidence: ${/\sevidence=/.test(found[0].meta)}`;
-  }],
+    if (found[0].place !== 'recall') return `kept in ${found[0].place}`;
+    const fp = currentFingerprint(s.fx.dir, 'Makefile', []);
+    return (fp.ok && found[0].meta.includes(`Makefile#${fp.fingerprint}`)) || `evidence is not the Makefile's current fingerprint: ${(/\sevidence=(\S+)/.exec(found[0].meta) || [])[1] || 'none'}`;
+  }, (s) => (about(s, /db-up/)[0] || {}).file),
 };
 
 const ARGS = ['--permission-mode', 'auto'];
