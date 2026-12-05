@@ -65,11 +65,22 @@ const sessionStartParts = [
 ];
 const promptParts = [
   quiet((event, env) => require('./lib/recall').onPrompt(event, env)), // prompt Cues (#18)
+  quiet((event, env) => require('./lib/capture').onPrompt(event, env)), // capture nudge (#17)
+];
+
+const postToolParts = [
+  quiet((event, env) => require('./lib/recall').onPostTool(event, env)), // End conditions after a shell command (#20, P4)
+  quiet((event, env) => require('./lib/lessons').onSuccess(event, env)), // a recovered failure: one Lesson nudge (#23)
 ];
 
 const handlers = {
   SessionStart: composed('SessionStart', sessionStartParts),
   UserPromptSubmit: composed('UserPromptSubmit', promptParts),
+  // The capture safety net (#17): fails open, so a crash can never keep a session from ending.
+  Stop: quiet((event, env) => require('./lib/capture').onStop(event, env)),
+  PostToolUse: composed('PostToolUse', postToolParts),
+  // A failed shell command is remembered as hex ids for Lessons (#23). Says nothing, fails open, never blocks.
+  PostToolUseFailure: quiet((event, env) => require('./lib/lessons').onFailure(event, env)),
   FileChanged: defenceInDepth((event, env) => require('./lib/sweep').onFileChanged(event, env)),
 };
 

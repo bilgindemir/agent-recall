@@ -1,0 +1,16 @@
+{
+  "session_id": "{{SESSION_ID}}",
+  "transcript_path": "{{TRANSCRIPT_PATH}}",
+  "cwd": "{{PROJECT_DIR}}",
+  "permission_mode": "acceptEdits",
+  "hook_event_name": "PostToolUseFailure",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "make test",
+    "description": "Run the tests"
+  },
+  "tool_use_id": "toolu_recorded_post_bash_failure",
+  "error": "Exit code 2\nError: could not connect to the database on localhost:5432\nmake: *** [Makefile:5: test] Error 2",
+  "is_interrupt": false,
+  "duration_ms": 412
+}

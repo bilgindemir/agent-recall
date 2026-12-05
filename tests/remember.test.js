@@ -157,6 +157,39 @@ test('the skill tells Claude how to write Cues for recall-store entries, matchin
   assert.match(text, /single (common|generic) word/i, 'and avoid matching on one shared word');
 });
 
+test('the skill explains Lessons: from a recovered failure or a correction, actionable, nothing raw, evidence-bound, updated not duplicated, never blocking', () => {
+  const text = fs.readFileSync(SKILL, 'utf8');
+  const lesson = /## Keep a Lesson[\s\S]*?(\n## |$)/.exec(text);
+  assert.ok(lesson, 'a section on Lessons');
+  const s = lesson[0];
+  assert.match(s, /failed[\s\S]*succeeded|recovered/i, 'a recovered failure is where a Lesson comes from');
+  assert.match(s, /correction[\s\S]*one Lesson, not also a Decision/i, 'job 4 P2');
+  assert.match(s, /actionable/i);
+  assert.match(s, /Why:/);
+  assert.match(s, /never (?:paste|copy|keep) (?:the )?(?:output|error)/i, 'job 4 N4');
+  assert.match(s, /summari[sz]e the error in a few words/i);
+  assert.match(s, /token|Secret/);
+  assert.match(s, /\.claude\/recall\/lessons\.md/);
+  assert.match(s, /kind=lesson/);
+  assert.match(s, /evidence=<path>#<fingerprint>|evidence/);
+  assert.match(s, /Cues/);
+  assert.match(s, /update (that|the existing) (entry|Lesson)/i, 'job 4 P3');
+  assert.match(s, /never blocks?/i, 'job 4 N5');
+  assert.match(text, /(?:stated it or agreed to it|agreed to it)[^\n]*Lesson|A Lesson may also come from/i, 'the "only when stated" rule leaves room for a Lesson from a recovered failure');
+});
+
+test('the skill gives the End condition formats, keeps other wording as manual, and says what to do when a Rule Expired', () => {
+  const text = fs.readFileSync(SKILL, 'utf8');
+  for (const form of ['merged:<branch>', 'exists:<path>', 'gone:<path>', 'date:<YYYY-MM-DD>', 'end="manual:']) assert.ok(text.includes(form), form);
+  assert.match(text, /word for word/i, 'unsupported wording is kept as the person said it');
+  assert.match(text, /don't ask (about it )?again|never ask again|not ask about it again/i, 'a manual condition is not re-asked (job 2 N3)');
+  const expired = /## [^\n]*Expired[\s\S]*?(\n## |$)/.exec(text);
+  assert.ok(expired, 'a section for Expired Rules');
+  assert.match(expired[0], /remov/i);
+  assert.match(expired[0], /decline/i);
+  assert.doesNotMatch(expired[0], /fingerprint|revalidat/i, 'Expired is not Stale');
+});
+
 test('the skill explains evidence fingerprints and Revalidation (confirm, update, retire) with provenance kept', () => {
   const text = fs.readFileSync(SKILL, 'utf8');
   assert.match(text, /evidence=<path>#<fingerprint>/, 'the evidence format');

@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pluginBlock } = require('./locations');
 const { parseEvidence, currentFingerprint, WHY } = require('./lifecycle');
+const { endIsValid, FORMATS } = require('./endconditions');
 
 const META = /^<!-- agent-recall: key=([a-z0-9][a-z0-9-]*)\b[^\n]*-->$/gm;
 const MAX_FILES = 200;
@@ -111,14 +112,41 @@ function entryProblem({ projectDir, file, kind, before, after, known = [] }) {
       }
     }
   }
-  return evidenceProblem({ projectDir, kind, beforeEntries, afterEntries, known });
+  return endProblem({ kind, beforeEntries, afterEntries }) || evidenceProblem({ projectDir, kind, beforeEntries, afterEntries, known });
 }
 
-/** The evidence field of a metadata line, quoted or not. */
-function evidenceField(meta) {
-  const m = /\sevidence=("([^"]*)"|\S+)/.exec(meta);
+/** A field of a metadata line, quoted or not. */
+function metaField(meta, name) {
+  const m = new RegExp(`\\s${name}=("([^"]*)"|\\S+)`).exec(meta);
   if (!m) return '';
   return m[2] !== undefined ? m[2] : m[1].replace(/-->$/, '');
+}
+const evidenceField = (meta) => metaField(meta, 'evidence');
+
+/**
+ * End conditions on new or changed entries (#20, ADR 0001 amended): a Rule with one is checkable, so it belongs in
+ * the recall store; and it must be a form the plugin can check, or the person's words kept as manual.
+ */
+function endProblem({ kind, beforeEntries, afterEntries }) {
+  const unchanged = new Set(beforeEntries.map((e) => e.meta));
+  for (const e of afterEntries) {
+    if (unchanged.has(e.meta)) continue;
+    const end = metaField(e.meta, 'end');
+    if (!end) continue;
+    if (kind !== 'recall') {
+      return (
+        `the entry "${e.key}" has an End condition (${end}), so it is checkable and belongs in the recall store, ` +
+        '.claude/recall/, where it is checked before it comes back. Keep it there instead (ADR 0001).'
+      );
+    }
+    if (!endIsValid(end)) {
+      return (
+        `the End condition "${end}" of the entry "${e.key}" isn't one the plugin can check. Use one of ${FORMATS}. ` +
+        'Wording that maps to none of these is kept word for word as manual, quoted: end="manual:<the words>".'
+      );
+    }
+  }
+  return null;
 }
 
 /**

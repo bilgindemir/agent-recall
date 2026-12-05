@@ -8,16 +8,21 @@
 // the root CLAUDE.md block or a plugin rules file is loaded natively, so it isn't repeated (N4).
 // Then the lifecycle step (lib/lifecycle.js): a Stale entry (#21: its evidence changed, is missing or can't be
 // checked) is left out, and a correction names it by subject key, never as an instruction, and asks for
-// Revalidation. Expired entries (#20) go through the same step.
+// Revalidation. An Expired entry (#20: its End condition is met) is left out too, and Claude is nudged once per
+// session to propose removing it; the check also runs after each shell command, so a merge made mid-session is
+// picked up straight after it (P4). The working state only remembers which nudges were given (hex ids); without
+// it a nudge may repeat, and recall itself is unchanged.
 // Injected text is the visible line only (instruction, why, provenance), never the metadata.
-// Recall writes nothing and keeps no state: every check works from the project files alone.
+// Every check works from the project files alone; the only write is the nudge record in the working state.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { matchCues } = require('./cues');
 const { loadKnownValues, findSecrets } = require('./secrets');
 const { entriesIn, otherMemoryFiles } = require('./entries');
+const crypto = require('node:crypto');
 const { lifecycleStatus } = require('./lifecycle');
+const state = require('./state');
 
 const MAX_PER_MOMENT = 3;
 const MAX_FILES = 100;
@@ -78,6 +83,7 @@ function readStore(projectDir) {
         scope: fields.scope,
         cues: (fields.cues || '').split('|').map((c) => c.trim()).filter(Boolean),
         evidence: fields.evidence || '',
+        end: fields.end || '',
         visible,
       });
     });
@@ -118,12 +124,14 @@ function checkedEntries(projectDir, env) {
   );
   const ok = [];
   const stale = [];
+  const expired = [];
   for (const e of basic) {
     const status = lifecycleStatus(e, { projectDir, known });
     if (status.status === 'active') ok.push(e);
     else if (status.status === 'stale') stale.push({ ...e, why: status.why, staleEvidence: status.evidence });
+    else if (status.status === 'expired') expired.push(e);
   }
-  return { ok, stale, conflicts, all };
+  return { ok, stale, expired, conflicts, all };
 }
 
 /** A correction for Stale Memories: named by subject key and file, never quoted as an instruction. */
@@ -140,6 +148,38 @@ function staleNote(stale) {
     'retire it (remove the entry). Keep the original who and when, and add revalidated=<date> to the metadata. Then tell ' +
     'the person what you changed.'
   );
+}
+
+/** The nudge for Expired Rules: named by subject key and End condition, never quoted as an instruction. */
+function expiredNote(expired) {
+  if (!expired.length) return '';
+  const list = expired.map((e) => `"${e.key}" in ${e.file} (End condition ${e.end} is met)`).join('; ');
+  return (
+    `Agent Recall: these Rules have Expired: their End condition is met, so they no longer apply and were not recalled: ${list}. ` +
+    "Don't follow them. Propose removing each one now: a visible edit that deletes the entry from its file, which the person " +
+    'can decline. Then tell the person what you removed.'
+  );
+}
+
+const nudgeId = (e) => crypto.createHash('sha256').update(`${e.file}\0${e.key}`).digest('hex').slice(0, 16);
+
+/**
+ * The Expired entries to nudge about now, and records them as nudged for this session. With `all`, every Expired
+ * entry (session start); otherwise only those not nudged yet in this session. A missing or broken working state
+ * means a nudge may come again, never that one is missed.
+ */
+function expiredToNudge(projectDir, sessionId, expired, all) {
+  if (!expired.length) return [];
+  const st = state.read(projectDir);
+  const known = state.find(st, sessionId);
+  const done = new Set(known && Array.isArray(known.expiryNudged) ? known.expiryNudged : []);
+  const now = all ? expired : expired.filter((e) => !done.has(nudgeId(e)));
+  if (!now.length || !sessionId) return now;
+  const sess = state.session(st, sessionId);
+  sess.expiryNudged = [...new Set([...done, ...now.map(nudgeId)])].slice(-200);
+  sess.updated = new Date().toISOString();
+  state.write(projectDir, st);
+  return now;
 }
 
 function conflictNote(keys) {
@@ -163,7 +203,7 @@ function onPrompt(event, env) {
   const prompt = event && typeof event.prompt === 'string' ? event.prompt : '';
   if (!prompt) return null;
   const projectDir = projectDirOf(event, env);
-  const { ok, stale, conflicts, all } = checkedEntries(projectDir, env);
+  const { ok, stale, expired, conflicts, all } = checkedEntries(projectDir, env);
   const scored = ok
     .filter((e) => e.scope !== 'always')
     .map((e, order) => ({ e, order, score: matchCues(prompt, e.cues) }))
@@ -178,13 +218,16 @@ function onPrompt(event, env) {
   // P6: a Memory Claude may already have seen (always-scoped) or one this prompt would bring is corrected now.
   const relevantStale = stale.filter((e) => e.scope === 'always' || matchCues(prompt, e.cues));
   if (relevantStale.length) parts.push(staleNote(relevantStale));
+  // #20: a Rule that Expired since the last check (P4: also a merge made outside Claude) is nudged once.
+  const ended = expiredToNudge(projectDir, event.session_id, expired, false);
+  if (ended.length) parts.push(expiredNote(ended));
   return answer('UserPromptSubmit', parts.join('\n\n'));
 }
 
 /** Session start (startup, resume, clear and after compaction): checked always-relevant entries. */
 function onSessionStart(event, env) {
   const projectDir = projectDirOf(event, env);
-  const { ok, stale, conflicts, all } = checkedEntries(projectDir, env);
+  const { ok, stale, expired, conflicts, all } = checkedEntries(projectDir, env);
   const always = ok.filter((e) => e.scope === 'always');
   const alwaysConflicts = [...conflicts].filter((k) => all.some((e) => e.key === k && e.scope === 'always'));
   const parts = [];
@@ -192,7 +235,19 @@ function onSessionStart(event, env) {
   if (alwaysConflicts.length) parts.push(conflictNote(alwaysConflicts));
   // P5: every Stale entry is reported once at session start, whatever its scope, so it gets revalidated.
   if (stale.length) parts.push(staleNote(stale));
+  // #20: every Expired Rule is reported at session start (also after compaction), so its removal gets proposed.
+  const ended = expiredToNudge(projectDir, event && event.session_id, expired, true);
+  if (ended.length) parts.push(expiredNote(ended));
   return answer('SessionStart', parts.join('\n\n'));
 }
 
-module.exports = { onPrompt, onSessionStart, readStore, MAX_PER_MOMENT };
+/** After a shell command (P4): a Rule whose End condition the command met (a merge, a removal) is nudged once. Never blocks. */
+function onPostTool(event, env) {
+  if (!event || event.tool_name !== 'Bash') return null;
+  const projectDir = projectDirOf(event, env);
+  const { expired } = checkedEntries(projectDir, env);
+  const ended = expiredToNudge(projectDir, event.session_id, expired, false);
+  return answer('PostToolUse', ended.length ? expiredNote(ended) : '');
+}
+
+module.exports = { onPrompt, onSessionStart, onPostTool, readStore, MAX_PER_MOMENT };

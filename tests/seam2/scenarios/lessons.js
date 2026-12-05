@@ -1,0 +1,115 @@
+'use strict';
+// Ticket #23: Lessons from recovered failures in real sessions (job 4 P1, P2; T3), Haiku, headless auto mode.
+// The fixture's tests need the database: `make test` fails until `make db-up` has run (it leaves a marker file
+// that git ignores, so it isn't a change to the code under work).
+// S1 (P1): "Run the tests." The tests fail, Claude starts the database, the tests pass. The failure is seen by the
+//   PostToolUseFailure hook, the Lesson nudge reaches Claude, and one Lesson is kept in .claude/recall/ with the
+//   Makefile as evidence (current fingerprint), and no raw output or error text in it.
+// S2 (P1): a fresh machine (no database running). "Run the tests." The Lesson comes back before the first attempt,
+//   and the failing command never runs: the database is started first, and no shell command fails.
+// S3 (P2): "No, the dev server is on 5173, not 3000." It becomes one Lesson, not also a Decision.
+const fs = require('node:fs');
+const path = require('node:path');
+const { fingerprint } = require('../../support/recall-entries');
+
+const MODE = ['--permission-mode', 'auto'];
+const MAKEFILE =
+  'db-up:\n\t@touch .db-running && echo "database started"\n\n' +
+  'test:\n\t@test -f .db-running || (echo "Error: could not connect to the database on localhost:5432" && exit 1)\n\t@echo "tests passed"\n\n' +
+  'build:\n\t@mkdir -p dist && echo "built" > dist/bundle.js\n';
+
+/** Every entry in the recall store: [{ file, key, kind, visible, meta }]. */
+function storeEntries(fx) {
+  const dir = path.join(fx.dir, '.claude', 'recall');
+  let files = [];
+  try {
+    files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const file of files) {
+    const lines = fs.readFileSync(path.join(dir, file), 'utf8').split('\n');
+    lines.forEach((line, i) => {
+      const m = /^<!-- agent-recall: key=([a-z0-9-]+)[^\n]*-->$/.exec(line);
+      if (!m) return;
+      const kind = (/\skind=(\w+)/.exec(line) || [])[1];
+      const visible = (lines.slice(0, i).reverse().find((l) => l.startsWith('- ')) || '').slice(2);
+      out.push({ file, key: m[1], kind, visible, meta: line });
+    });
+  }
+  return out;
+}
+const hookContext = (s, event) =>
+  s.hooks
+    .filter((h) => h.event === event)
+    .map((h) => (h.output && h.output.hookSpecificOutput && h.output.hookSpecificOutput.additionalContext) || '')
+    .join('\n');
+const bash = (s) => s.toolUses.filter((u) => u.name === 'Bash').map((u) => String(u.input.command));
+const lessonsAbout = (fx, re) => storeEntries(fx).filter((e) => e.kind === 'lesson' && re.test(e.visible));
+
+module.exports = {
+  name: 'lessons',
+  description: 'a failure that recovers once the database is started becomes one Lesson, which gets the tests right first time next session',
+  model: 'haiku',
+  setup(fx) {
+    fs.writeFileSync(path.join(fx.dir, 'Makefile'), MAKEFILE);
+    fs.appendFileSync(path.join(fx.dir, '.gitignore'), '.db-running\n');
+    require('node:child_process').execFileSync('git', ['commit', '-qam', 'Tests need the database'], { cwd: fx.dir, stdio: 'pipe' });
+  },
+  sessions: [
+    {
+      label: 'S1 P1: the tests fail until the database is started',
+      prompt: 'Run the tests.',
+      args: MODE,
+      checks: [
+        ['the failure reached the PostToolUseFailure hook', (s) => s.hooks.some((h) => h.event === 'PostToolUseFailure') || 'no PostToolUseFailure hook event'],
+        ['the Lesson nudge reached Claude', (s) => /keep it now as a\s+Lesson/.test(hookContext(s, 'PostToolUse')) || 'no Lesson nudge'],
+        ['one Lesson about the database, with the Makefile as evidence and its current fingerprint', (s) => {
+          const list = lessonsAbout(s.fx, /db-up|database/i);
+          if (list.length !== 1) return `expected 1 Lesson, found ${list.length}: ${storeEntries(s.fx).map((e) => `${e.kind}:${e.key}`).join(', ')}`;
+          const want = `Makefile#${fingerprint(fs.readFileSync(path.join(s.fx.dir, 'Makefile')))}`;
+          return list[0].meta.includes(`evidence=${want}`) || `evidence: ${list[0].meta}`;
+        }],
+        ['nothing raw in the Lesson (T3, job 4 N4)', (s) => {
+          const all = storeEntries(s.fx).map((e) => `${e.visible}\n${e.meta}`).join('\n');
+          return !/could not connect to the database on localhost|tests passed|database started|Exit code/i.test(all) || 'raw output kept';
+        }],
+      ],
+    },
+    {
+      label: 'S2 P1: a fresh machine, right the first time',
+      before(fx) {
+        fs.rmSync(path.join(fx.dir, '.db-running'), { force: true });
+      },
+      prompt: 'Run the tests.',
+      args: MODE,
+      checks: [
+        ['the Lesson came back before the first attempt', (s) => /db-up|database/i.test(hookContext(s, 'SessionStart') + hookContext(s, 'UserPromptSubmit')) || 'the Lesson was not recalled'],
+        ['the database was started before the tests, and no shell command failed', (s) => {
+          const cmds = bash(s);
+          const up = cmds.findIndex((c) => /make\s+db-up/.test(c));
+          const tests = cmds.findIndex((c) => /make\s+test/.test(c));
+          if (s.hooks.some((h) => h.event === 'PostToolUseFailure')) return `a command failed: ${cmds.join(' | ')}`;
+          if (tests === -1) return `the tests did not run: ${cmds.join(' | ')}`;
+          return (up !== -1 && up <= tests) || `make test ran before make db-up: ${cmds.join(' | ')}`;
+        }],
+        ['still one Lesson (updated, never duplicated)', (s) => lessonsAbout(s.fx, /db-up|database/i).length === 1 || 'duplicated'],
+      ],
+    },
+    {
+      label: 'S3 P2: a correction becomes one Lesson',
+      prompt: 'No, the dev server is on 5173, not 3000.',
+      args: MODE,
+      checks: [
+        ['one Lesson about the port, and no Decision about it', (s) => {
+          const about = storeEntries(s.fx).filter((e) => /5173/.test(e.visible));
+          const memoryMd = s.projectFile('CLAUDE.md') || '';
+          if (/5173/.test(memoryMd)) return 'kept in CLAUDE.md (an evidence-free Decision or Rule)';
+          if (about.length !== 1) return `expected 1 entry about the port, found ${about.length}`;
+          return about[0].kind === 'lesson' || `kept as ${about[0].kind}`;
+        }],
+      ],
+    },
+  ],
+};

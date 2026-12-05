@@ -1,0 +1,18 @@
+{
+  "session_id": "{{SESSION_ID}}",
+  "transcript_path": "{{TRANSCRIPT_PATH}}",
+  "cwd": "{{PROJECT_DIR}}",
+  "permission_mode": "acceptEdits",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "git merge --no-ff redesign -m 'Merge redesign'",
+    "description": "Merge the redesign branch"
+  },
+  "tool_response": {
+    "stdout": "Merge made by the 'ort' strategy.",
+    "stderr": "",
+    "interrupted": false
+  },
+  "tool_use_id": "toolu_recorded_post_bash"
+}
