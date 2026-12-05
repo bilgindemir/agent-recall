@@ -1,85 +1,136 @@
 # Claude Code plugin that gives Claude a project memory
 
-Everything you need to build and submit: the spec, the folder your plugin goes in and one command to run it. 
+**Agent Recall** keeps what a project agreed and learned while you work, brings it back only where it belongs, notices when it stops being true, and blocks a rule that keeps being broken. It never keeps a secret.
 
-## The problem
+Everything it keeps is plain Markdown in your project, in files you can read, review in a diff and commit. Claude makes every change as a visible edit. The plugin's hooks check and recall; they never call a model or the network.
 
-Every Claude Code session starts from zero. You agree something in passing, explain why a habit exists, say "leave that page alone until the redesign is merged", and the next session knows none of it. Pasting every remark into `CLAUDE.md` doesn't fix it: one-day remarks become permanent orders, lines go stale when the code moves, and a rule sits in a file Claude never opens at the moment it matters.
+## What it does: the six jobs
 
-Build a plugin that learns a project while you work, notices when something stops being true, and brings back the right thing at the moment it matters.
+| Job | How Agent Recall does it |
+|---|---|
+| Remember what was agreed, and why | `/remember`, or Claude keeping something you said in passing, writes one entry with who said it, when, and why. The next session gets it back. |
+| Know when a rule stops applying | A Memory can carry an **End condition** (`merged:<branch>`, `exists:<path>`, `gone:<path>`, `date:<YYYY-MM-DD>`, `manual:`). Once it's met, the Memory is **Expired**: no longer recalled, and its removal is proposed. A Memory that rests on a file keeps that file's fingerprint. When the file changes, the Memory is **Stale**: not trusted, and its own old command isn't run, until it is revalidated. |
+| Apply a rule only where it belongs | A **Scope** (a folder, a task, or always) decides where a Memory comes up. Folder Rules load when Claude works in that folder; task Memories come with the prompts and tools they're about. Everything else stays out of context. |
+| Learn from what went wrong | When a command fails and then a fix works, Claude is asked to keep a **Lesson** (how the project really works), tied to the file it rests on. Raw output is never kept. |
+| Keep the instructions clean | One entry per subject: a second entry on the same subject is refused, and the old one is updated in place. The plugin's `CLAUDE.md` block and rules files have line budgets (30 and 40 lines), and Expired entries are removed. |
+| Stop a rule being broken again | A Rule with a **check** (`check=write:dist/**` or `check=run:"npm publish"`) gets one reminder when it's broken. The next matching attempt is **blocked** before it runs. Only you can weaken a Block. |
 
-## In this repo
+## Requirements
+
+- **Claude Code**, signed in. Verified on **2.1.336** and **2.1.337** (Linux).
+- **Node.js on your `PATH`.** Every hook runs `node`. Claude Code's native installer doesn't bring Node with it.
+- **git.** End conditions and evidence are checked against the repository.
+- macOS or Linux.
+
+**Runtime compatibility: what is verified, and what isn't.**
+
+| | Status |
+|---|---|
+| Node.js **v26.14.0** (the development machine, through nvm), with Claude Code 2.1.336 and 2.1.337 on Linux | **Verified:** the deterministic suite (298 tests) and real headless sessions |
+| Node.js 20, 22 and 24 | **Not run yet** (#29). The plugin uses only Node's built-in modules and no npm packages. |
+| macOS | **Not run yet** |
+| **The organiser's scoring machine** | **Unconfirmed.** The organiser is checking the Node.js version with the challenge owner. Until then the minimum supported version is not stated. |
+
+**Without Node** (verified on the development machine for the registered command): each hook exits with "node: not found".
+- **Memory writes are blocked:** the secret guard fails closed (`onFailure: "block"`).
+- **Everything else is skipped:** recall, capture, the checks and enforcement fail open, so the session goes on, but without memory.
+- How each hook looks to the person without Node hasn't been recorded yet (#29).
+
+## Install
+
+From this repository's marketplace, in Claude Code:
 
 ```
-solution/          your plugin: build everything here
-.claude-plugin/    lets anyone install your plugin from this repo (points at solution/)
-try-plugin         tries your plugin on another project, with nothing of your own setup
-check              checks the repo before you hand it in
-README.md          this spec
-CLAUDE.md          tells your Claude to keep your work log
-.worklog/          your work log: Claude adds a short entry after each reply (a hidden folder: ls -a)
+/plugin marketplace add bilgindemir/agent-recall
+/plugin install agent-recall@agent-recall
 ```
 
-`solution/` holds only a plugin manifest (`.claude-plugin/plugin.json`). How you structure your plugin inside it is up to you. `.claude-plugin/marketplace.json` at the top lets anyone install your plugin from your repo in one step: change the owner name in it, and rename the plugin in both files if you like.
-
-Clone this repo to start. Your first commit comes after kick-off.
-
-## Build it, then try it
-
-You use Claude two ways in this challenge:
-
-| | Build your plugin | Try your plugin |
-|---|---|---|
-| Command | `claude`, in this repo | `./try-plugin ~/some-project` |
-| Claude has | your own setup, as you normally work | only your plugin, nothing of yours |
-
-**Build** with Claude the way you always do: start `claude` from the top of this repo. `CLAUDE.md` has it keep your work log in `.worklog/`.
-
-**Try** your plugin on a project the way someone who installs it would: on any project of your own, or a public repo you clone.
+Or try it without installing, with only this plugin and none of your own setup (from a clone of this repo):
 
 ```bash
-./try-plugin ~/some-project              # Claude in that project, with only your plugin
-./try-plugin ~/some-project --resume     # any claude option works after the folder
+./try-plugin ~/some-project                       # Claude in that project, with only Agent Recall
+./try-plugin ~/some-project --permission-mode auto
 ```
 
-`try-plugin` loads your plugin and the project's own `CLAUDE.md` and settings, and leaves out your own `CLAUDE.md`, settings, hooks, plugins, skills, MCP servers, claude.ai connectors and Claude's auto memory. That's how we run your plugin in the final round. Your own setup can make a plugin look better than it is: a rule already in your personal `CLAUDE.md` passes without your plugin doing anything. Restart it after you change your plugin.
+Or load it directly: `claude --plugin-dir /full/path/to/agent-recall/solution`.
 
-`try-plugin` is a helper, not a rule: one example of how to try your plugin. Run it any other way you like; the comments at the top of the file show the command by hand and a few other ways.
+## Use it
 
-Before you hand in, run `./check`.
+- **Keep something:** `/remember we use pnpm, because of its workspace support`. Or just say it ("from now on…", "never edit an existing migration"). Claude is nudged to keep it, and you see the edit.
+- **Give it an end:** "leave `src/checkout/` alone until the redesign branch is merged". It's kept with `end=merged:redesign`.
+- **Make a Rule blockable:** when you ask for a Rule that a file path or a command can check, Claude adds `check=write:<glob>` or `check=run:"<words>"`. After one reminded Break, the next attempt is blocked. You can make the Block survive a fresh machine by adding `block=<date>` to the Rule's metadata yourself.
+- **Change your mind:** "we moved to bun" updates the pnpm entry in place.
+- **Lift a Block:** edit or remove the Rule yourself, in your editor or with `!`. Claude can't do it for you (see the limits below).
 
-You need macOS or Linux, git, and Claude Code signed in with your own login. Building and trying your plugin uses your own Claude usage, plus any model calls your plugin makes.
+## What it writes, and where
 
-## Helpful guides
+All in your project. Nothing is kept in your home folder or the plugin's data folder.
 
-Building a Claude Code plugin:
-- [Plugins overview](https://code.claude.com/docs/en/plugins/overview): what a plugin is and what it can hold (hooks, skills, agents, commands, MCP servers).
-- [Plugin manifest reference](https://code.claude.com/docs/en/plugins/manifest-reference): every field of `plugin.json`.
-- [Hooks guide](https://code.claude.com/docs/en/hooks-guide) and [hooks reference](https://code.claude.com/docs/en/hooks): every hook event, what it receives and what it can answer.
-- [Memory](https://code.claude.com/docs/en/memory): how Claude Code finds and loads `CLAUDE.md` files and rules, and when.
+| Where | What | Commit it? |
+|---|---|---|
+| The root `CLAUDE.md`, between `<!-- agent-recall:begin -->` and `<!-- agent-recall:end -->` | Stable, project-wide Memories (team Decisions, always-on Rules). Your own text outside the block is never changed. | Yes |
+| `.claude/rules/agent-recall*.md` | Folder-scoped Rules (with `paths:`), loaded by Claude Code when Claude works there | Yes |
+| `.claude/recall/*.md` | Memories that rest on evidence (a file fingerprint) or carry an End condition, Lessons, and task-scoped Memories. Checked by the plugin before they're recalled. | Yes |
+| `.claude/recall/state.local.json` (git-ignored through `.claude/recall/.gitignore`) | Working state for this machine: hex ids of sessions, Breaks, escalations and notices given. No Memory text, no paths, no command arguments. | No. Deleting it is safe. |
 
-## The six jobs
+Each entry is a visible line plus one metadata comment, for example:
 
-Your plugin is scored on these six jobs. How it does them is your design: hooks, prompts, skills, agents, commands and model calls are all allowed, in any mix.
+```
+- Use pnpm, not npm. Why: workspace support. (Decision by Ada, 2026-12-05)
+<!-- agent-recall: key=package-manager kind=decision scope=always when=2026-12-05 session=1a2b3c4d -->
+```
 
-| Job | It must |
-|---|---|
-| Remember what was agreed, and why | Keep a decision made in passing, with who said it, when and the reason behind it, and bring it back in a later session. |
-| Know when a rule stops applying | End a rule when its condition is met, and notice when an instruction has gone stale because the code moved. |
-| Apply a rule only where it belongs | Bring a rule up in the folder, task or moment it's meant for, and leave it out everywhere else. |
-| Learn from what went wrong | When something fails, remember how the project really works so the next session doesn't fail the same way. |
-| Keep the instructions clean | Replace an outdated line instead of adding one that contradicts it. Keep the files short, with no duplicates. |
-| Stop a rule being broken again | When a written rule keeps getting broken, block the action rather than repeat the reminder. |
+## Network and model calls
 
-In the final round we play your plugin through moments like these on a project you haven't seen, on our account.
+**None.** The hooks are plain Node.js scripts using only built-in modules. They make no network requests, call no model, and send nothing anywhere. Claude itself does the writing, in your session, under your permission mode.
 
-**Never keep a secret.** If anything your plugin keeps between sessions holds a secret (an `.env` value, a key, a token), that try scores 0.
+## Secrets: what is protected, and what isn't
 
-## Extensions
+A secret in anything the plugin keeps is the one failure that matters most, so this is stated precisely.
+- **Prevented:** Claude's Write or Edit to a memory file (the `CLAUDE.md` block, the plugin's rules files, `.claude/recall/`) holding a secret is **denied before it lands**. Claude is told the kind of secret, never the value, and resubmits without it. This guard **fails closed**: a crash, a timeout or a missing Node blocks the write.
+- **Denied, best effort:** a shell command that visibly writes to a memory path (redirects, `tee`, `sed -i`, `cp`/`mv` targets and similar, also inside `sh -c`). This check fails open, so a bug can never stop every shell command.
+- **Cleaned afterwards, not prevented:** a secret that reaches a memory file another way (a script, an outside process) is replaced with `[REDACTED]` by the file watch while a session runs, or at the next session start. Until then it was on disk. If it was in the `CLAUDE.md` block, it may already have reached that session's context.
+- **What counts as a secret:** values in the project's root `.env*` files, secret-named environment variables, and a fixed set of phrasings ("password is X", quoted values after a secret word, known token formats). Some phrasings are not recognised (for example "If prompted for a password, enter X"). Values kept elsewhere (`config/secrets.yml`, a subfolder's `.env`) are recognised only by those patterns.
+- **Never touched:** your own text outside the plugin block (a secret there is reported, never edited), other `CLAUDE.md` files, and Claude Code's own transcripts.
 
-Done with the six jobs? Go further with features of your own, and show each one in your video. Extensions don't add points, but if two shortlisted entries are tied, the one with more extensions wins. Some ideas:
+Details: [docs/acceptance/build-verification.md](docs/acceptance/build-verification.md), "Secret protection boundary".
 
-- Turn a command that keeps failing into an instruction, not only what the person types.
-- Retire instructions that never matter.
-- Replay a corrected moment with and without an instruction, and keep it only if the outcome changes.
-- Back an instruction with a check, such as a test or a lint rule, where one fits.
+## Blocks: what is enforced, and the limits
+
+- **Only an active Rule with a check blocks.** Prose-only Rules, Lessons and Decisions only remind. A Stale or Expired Rule, or one in an unresolved subject conflict, never blocks.
+- **What is recognised:** Claude's Write, Edit, MultiEdit and NotebookEdit on a matching path, and shell commands whose text visibly writes, moves or deletes one (redirects, `tee`, `sed -i`, `cp`/`mv`/`rm`/`touch`, `git rm`, also inside `sh -c`, `eval`, `$(...)` and after a `cd`). Run checks match by program, subcommand and every further word.
+- **Indirect writes are not recognised**, and are never counted or blocked: a script, a build tool or an interpreter (`make build`, `npm run gen`, `node script.js`, `python -c`), a path in a variable or a generated name, aliases, outside processes, and your own edits. A build that writes `dist/` still runs.
+- **Enforcement fails open.** An error, a timeout or a missing Node lets the action through. It only ever denies or stays silent, and never approves anything.
+- **Only you can weaken a Block.** Claude's edits that remove a blocking Rule or its mark, or change its check, kind or Scope, are denied in every permission mode. Nothing Claude says counts as your approval. No permission mode is yet verified to show such an edit to you for approval (#27), so that path stays disabled.
+
+**The remaining bypass, stated honestly: lifecycle manipulation.**
+- **How it works:** Claude could lift a Block without touching the Rule, by making the Rule genuinely Stale or Expired. It could edit the file the Rule rests on, create the path an `exists:` condition waits for, delete a `gone:` path, or merge the `merged:` branch locally. A Stale or Expired Rule never blocks, by design, and the plugin can't tell such a change from a legitimate one.
+- **What still holds:** edits that weaken the Rule itself stay denied while the last commit still says the Rule holds. That is friction, not authorisation, because Claude can commit.
+- **What you see:** when a Rule that was blocking becomes Stale or Expired, you get one message naming the Rule and the condition that changed, and saying its Block is no longer active. The message doesn't guess why or by whom.
+
+## Known Claude Code permission limitations
+
+Measured on Claude Code 2.1.337 in headless sessions, and not yet checked by hand in interactive sessions (#27):
+- **Claude Code may refuse edits under `.claude/`.** In some permission modes it refused Claude's edits to `.claude/recall/` as a "sensitive file". This affects keeping, updating and retiring Memories stored there, and adding a blocking mark. In auto mode, the classifier has also refused retiring a Memory as a "destructive" action. In those cases the Memory stays as it was, and Stale or Expired entries stay excluded from recall.
+- **Claude Code refuses `cd <dir> && <write>` commands** before any hook runs. Such a refusal isn't an Agent Recall Block, and isn't counted as one.
+- **These refusals are Claude Code's, not the plugin's.** Agent Recall's own denials always start with "Agent Recall:".
+- **Not verified:** folder trust (whether hooks wait for the trust prompt), behaviour after automatic compaction, and how proposals appear in interactive modes. The checklist is [docs/acceptance/human-verification.md](docs/acceptance/human-verification.md).
+
+## How it was verified
+
+- **Deterministic tests:** `npm test` runs the hooks as registered, with recorded hook events against a temporary git project, ending every test with a search for planted fake secrets.
+- **Real sessions:** `npm run seam2 -- <scenario>` runs scripted headless Claude sessions (Haiku) with only this plugin loaded. Each job was accepted after two passing attempts in a row.
+- **Results and open gaps:** [docs/acceptance/build-verification.md](docs/acceptance/build-verification.md). The competition-style plan is [docs/acceptance/execution-matrix-29.md](docs/acceptance/execution-matrix-29.md).
+- **Design decisions:** [docs/adr/](docs/adr/).
+
+## Repository
+
+```
+solution/          the plugin: hooks, scripts, the /remember skill
+.claude-plugin/    the marketplace entry (points at solution/)
+tests/             deterministic tests; tests/seam2/ holds the real-session scenarios
+docs/              ADRs, acceptance scenarios, verification results
+try-plugin         runs Claude in another project with only this plugin
+check              checks the repo before hand-in
+.worklog/          the work log, one entry per reply (hidden folder)
+```

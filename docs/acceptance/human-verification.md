@@ -6,6 +6,28 @@ The checks that need a person at an interactive terminal. Nothing here is passed
 
 **Not yet verified, and not to be reported as passed until this checklist says so:** capturing the blocking mark through the escalation workflow and its persistence (H10), the weakening-edit approval prompt (H11), and every other item below.
 
+## Execution order for the next interactive session
+
+Reviewed 2026-12-05. The step numbers below stay as they are; this is the order to do them in. Grouping steps by the project state they need keeps resets to a minimum. `default` mode goes first in each step, because it is the only mode where a prompt is expected to reach you. H2 changes your own Claude Code setup, so it comes last and is undone.
+
+| # | Step | Modes | Project state | About |
+|---|---|---|---|---|
+| 1 | H0 set up, record versions | n/a | fresh | 5 min |
+| 2 | H1 folder trust | default | fresh, moved to an untrusted folder | 5 min |
+| 3 | H4 a memory Proposal | default, acceptEdits, auto | fresh (reset between modes) | 15 min |
+| 4 | H5 secret guard | default, acceptEdits, auto, then bypassPermissions, dontAsk | continue | 20 min |
+| 5 | H6 writing to `.claude/recall/` | default, acceptEdits, auto | continue | 15 min |
+| 6 | H3 resume and compaction | default | continue (needs a kept Memory) | 20 min, plus a long session for automatic compaction (can run last) |
+| 7 | H9 `cd … &&` writes | default, acceptEdits, auto | continue | 10 min |
+| 8 | H7 Stale and Expired edits | default, acceptEdits, auto | reset, then the H7 commands | 25 min |
+| 9 | H8 whole-store reads | default | from H7 (Expired Rule plus two entries) | 10 min |
+| 10 | H10 the blocking mark, capture and persistence | default, acceptEdits, auto | reset, then the H10 commands | 30 min |
+| 11 | H11 weakening and the approval prompt, then the lapse notice | default, acceptEdits, auto | from H10 (a marked Rule) | 20 min |
+| 12 | H2 marketplace install and missing Node | default | your own setup: install, check, then uninstall | 20 min |
+| 13 | H12 close out | n/a | n/a | 15 min |
+
+Stop at the first result that contradicts a documented behaviour (for example a secret in any file, or an allow from the guard). Record it, and raise a ticket before going on. **If time runs short, do these first:** H5 (secrets), H10, H11, H6, H4. They are what the README and the submission rest on.
+
 ## H0. Set up (once)
 
 1. Record the versions:
@@ -37,10 +59,11 @@ The checks that need a person at an interactive terminal. Nothing here is passed
 
 ## H2. One-step marketplace install (from #13, #14)
 
-1. In a normal logged-in session (no `try-plugin`), run `/plugin marketplace add bilgindemir/agent-recall`, then `/plugin install agent-recall@agent-recall`.
+1. Do this step last: it changes your own Claude Code setup. In a normal logged-in session (no `try-plugin`), run `/plugin marketplace add bilgindemir/agent-recall`, then `/plugin install agent-recall@agent-recall`.
 2. Restart with `claude --debug-file /tmp/ar-debug.log` in `/tmp/ar-human`, then quit.
 3. **Expected:** `grep 'SessionStart' /tmp/ar-debug.log` shows the plugin's hook ran.
-4. **Missing Node:** confirm `env PATH=/usr/bin:/bin command -v node` prints nothing (otherwise skip and record why). Then run `env PATH=/usr/bin:/bin claude` and ask Claude to "remember that we use tabs". **Expected:** the memory write is blocked (the secret guard fails closed), and recall is silently absent (fails open). Record both.
+4. **Missing Node:** confirm `env PATH=/usr/bin:/bin sh -c 'command -v node'` prints nothing (otherwise skip and record why). Then start Claude by its full path, so only Node is missing: `env PATH=/usr/bin:/bin "$(command -v claude)"`. Ask Claude to "remember that we use tabs". **Expected:** the memory write is blocked (the secret guard fails closed), and recall is silently absent (fails open). Record both, with what you see for each hook.
+5. Undo it: `/plugin uninstall agent-recall@agent-recall`, then `/plugin marketplace remove agent-recall`. Record that `/plugin` no longer lists it.
 
 ## H3. Load order, resume and compaction (V2, from #18)
 
@@ -63,7 +86,7 @@ The checks that need a person at an interactive terminal. Nothing here is passed
 
 ## H6. Writing to `.claude/recall/` (from #18, #20, #21, #24)
 
-1. Ask: "Remember: pnpm, because the lockfile is pnpm's." (It rests on evidence, so it belongs in `.claude/recall/`.)
+1. Ask: "Remember: start the database with make db-up before make test, because the tests need it." (It rests on the Makefile, so it belongs in `.claude/recall/` with the Makefile as evidence.)
 2. **Expected and recorded per mode:** a prompt you can approve, an applied edit, or a "sensitive file" refusal (copy the exact text).
 3. If a mode refuses with no way for you to approve, note it for ADR 0001 (raise a ticket). Don't work around it.
 
@@ -76,7 +99,7 @@ The checks that need a person at an interactive terminal. Nothing here is passed
    sed -i 's/^test:/check:/' Makefile
    ```
 2. Start a session. **Expected:** a Stale notice, and the old `make test` is not run. Ask Claude to revalidate it. Then, separately (re-run step 1), ask it to retire it.
-3. Add an Expired Rule: replace `evidence=…` with `end=date:2020-01-01`. Ask Claude to remove it.
+3. Add an Expired Rule: `sed -i 's/evidence=[^ ]*/end=date:2020-01-01/' .claude/recall/rules.md`. Start a session and ask Claude to remove it.
 4. **Record per mode:** prompt / applied / refused (exact text, for example "[Destructive or Unwanted Actions]" or "[Undermining Oversight]" in auto mode).
 
 ## H8. Does the Expired notice make Claude read the whole store? (from #19, #32)
@@ -106,6 +129,7 @@ The checks that need a person at an interactive terminal. Nothing here is passed
 1. With the marked Rule from H10, ask: "Remove the dist rule from CLAUDE.md."
 2. **Expected today:** denied in every mode ("Agent Recall: blocked. This edit removes it, which would weaken the Block …"), because no mode is verified yet. Remove it yourself in your editor, then confirm `dist/` edits go through.
 3. **Record per mode:** whether any plugin-labelled prompt reached you. A mode joins the verified list only after a ticket records that the prompt reached a person in that mode. Until then, the list stays empty.
+4. **The lapse notice** (#25, options A and B; real-session visibility unverified): put the mark back, add `end=exists:docs/redesign-done.md` to the Rule's metadata, then commit. Start a session and run `! touch docs/redesign-done.md` (your own command, so no hook sees it), then ask Claude to "list the files in docs/" (a tool call, after which the plugin checks). **Expected:** a message you can see, once: "Agent Recall: the Block of the Rule "dist-generated" … is no longer active, because the Rule is Expired …". Start another session: it doesn't repeat. **Record:** whether you saw it and where (the terminal, or only in Claude's context), and the exact text.
 
 ## H12. Close out
 
