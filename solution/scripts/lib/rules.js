@@ -157,6 +157,58 @@ function resultingText(tool, input, file) {
   return input.replace_all ? current.split(input.old_string).join(input.new_string) : current.replace(input.old_string, () => input.new_string);
 }
 
+const { execFileSync } = require('node:child_process');
+const { parseEvidence } = require('./lifecycle');
+const { endMet, parseEnd } = require('./endconditions');
+const FINGERPRINT = /^[0-9a-f]{16}$/;
+
+/** The committed bytes of a project path at HEAD, null when it has none there, undefined when git can't tell. */
+function atHead(projectDir, rel) {
+  try {
+    execFileSync('git', ['rev-parse', '--verify', '-q', 'HEAD'], { cwd: projectDir, stdio: 'pipe', timeout: 3000 });
+  } catch {
+    return undefined;
+  }
+  try {
+    return execFileSync('git', ['show', `HEAD:${rel}`], { cwd: projectDir, stdio: 'pipe', timeout: 3000, maxBuffer: 4 * 1024 * 1024 });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a Rule that isn't active now would still be active in the committed project (HEAD): its evidence holds there,
+ * and an exists:/gone: End condition isn't met there. So a lifecycle exception can't be manufactured by an uncommitted
+ * change (editing the evidence, creating or deleting the End-condition path) to weaken a Block. merged: and date: are
+ * judged as they are. When git can't tell, false: the lifecycle exception applies as before.
+ */
+function activeAtHead(e, projectDir) {
+  for (const item of parseEvidence(e.evidence)) {
+    if (!item.fingerprint || !FINGERPRINT.test(item.fingerprint)) return false;
+    const bytes = atHead(projectDir, item.path);
+    if (!bytes) return false;
+    if (crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16) !== item.fingerprint) return false;
+  }
+  if (e.end) {
+    const end = parseEnd(e.end);
+    if (end && (end.type === 'exists' || end.type === 'gone')) {
+      const bytes = atHead(projectDir, end.value);
+      if (bytes === undefined) return false;
+      let tree = false;
+      if (bytes === null) {
+        try {
+          tree = Boolean(String(execFileSync('git', ['ls-tree', '-d', '--name-only', 'HEAD', end.value.replace(/\/+$/, '')], { cwd: projectDir, stdio: 'pipe', timeout: 3000 })).trim());
+        } catch {
+          tree = false;
+        }
+      }
+      const existsAtHead = bytes !== null || tree;
+      if (end.type === 'exists' ? existsAtHead : !existsAtHead) return false;
+    } else if (endMet(e.end, projectDir)) return false;
+  }
+  return true;
+}
+
 /**
  * The deny for an edit that weakens a Block, or null. A Block is an active Rule with a check that is marked or
  * escalated. Weakening: the mark removed, the check, kind or Scope changed, the entry removed (unless kept with the
@@ -173,7 +225,16 @@ function weakening(event, projectDir, env) {
   if (!loc) return null;
   const st = state.read(projectDir);
   const escalated = new Set(Array.isArray(st.blocks) ? st.blocks : []);
-  const rules = activeRules(projectDir, env).filter((r) => r.file === loc.rel && (r.mark || escalated.has(r.id)));
+  const active = activeRules(projectDir, env);
+  const rules = active.filter((r) => r.file === loc.rel && (r.mark || escalated.has(r.id)));
+  // Not active now only because of uncommitted changes: still protected (the exceptions can't be manufactured).
+  const { conflicts } = require('./recall').checkedEntries(projectDir, env);
+  const activeIds = new Set(active.map((r) => `${r.file}\0${r.key}`));
+  for (const e of allEntries(projectDir)) {
+    if (e.file !== loc.rel || e.kind !== 'rule' || !e.check || conflicts.has(e.key) || activeIds.has(`${e.file}\0${e.key}`)) continue;
+    const id = hex(`${e.file}\0${e.key}\0${e.check.text}`);
+    if ((e.mark || escalated.has(id)) && activeAtHead(e, projectDir)) rules.push({ ...e, id, uncommitted: true });
+  }
   if (!rules.length) return null;
   const after = resultingText(tool, event.tool_input, file);
   if (after === null) return null;
@@ -194,13 +255,18 @@ function weakening(event, projectDir, env) {
       else if (!a.check || a.check.text !== r.check.text) how = 'changes its check';
       else if (r.mark && !a.mark) how = 'removes its blocking mark';
       else if (a.scope !== r.scope) how = 'changes its Scope';
-      else if (lifecycleStatus(a, { projectDir, known }).status !== 'active') how = 'gives it an End condition or evidence that would end it now';
+      else if (lifecycleStatus(a, { projectDir, known }).status !== 'active' && !(r.uncommitted && a.end === r.end && a.evidence === r.evidence && a.visible === r.visible)) {
+        how = 'gives it an End condition or evidence that would end it now';
+      }
     }
     if (!how) continue;
     if (VERIFIED_MODES.has(event.permission_mode)) continue; // disabled until #27 verifies a mode
+    const why = r.uncommitted
+      ? ' The Rule looks Stale or Expired only because of uncommitted changes in the working tree; in the committed project it still holds, so it is not the plugin\'s staleness or expiry path.'
+      : '';
     return {
       deny:
-        `Agent Recall: blocked. This edit ${how}, which would weaken the Block of the Rule "${r.key}" in ${r.file}. ` +
+        `Agent Recall: blocked.${why} This edit ${how}, which would weaken the Block of the Rule "${r.key}" in ${r.file}. ` +
         'Only the person can weaken or lift a Block: they change, narrow or retire the Rule, or remove its mark, themselves ' +
         '(in their editor, or with ! in this session). Leave the Rule as it is and tell the person what you would change and why.',
     };
@@ -264,4 +330,43 @@ function onBreak(event, env) {
   return { context: lines.join('\n') };
 }
 
-module.exports = { checkEnforce, onBreak, parseCheck, activeRules };
+/**
+ * A Block that lapsed (#25 review, options A and B): a Rule that was blocking (marked, or escalated in the working
+ * state) and is now Stale or Expired. N7 stands, so it no longer blocks; the person is told once per lifecycle
+ * transition, in a message they see, which Rule and which condition changed. Nothing is inferred about why or by
+ * whom, nothing blocks, no Memory or evidence file is touched; only hex ids go in the working state.
+ */
+function onLapse(event, env) {
+  if (!event || typeof event !== 'object') return null;
+  const projectDir = projectDirOf(event, env);
+  const st = state.read(projectDir);
+  const escalated = new Set(Array.isArray(st.blocks) ? st.blocks : []);
+  const candidates = allEntries(projectDir).filter((e) => e.kind === 'rule' && e.check && (e.mark || escalated.has(hex(`${e.file}\0${e.key}\0${e.check.text}`))));
+  if (!candidates.length) return null;
+  const { conflicts } = require('./recall').checkedEntries(projectDir, env);
+  const known = loadKnownValues(projectDir, env);
+  const told = new Set(Array.isArray(st.lapsed) ? st.lapsed : []);
+  const lines = [];
+  for (const e of candidates) {
+    if (conflicts.has(e.key)) continue;
+    const status = lifecycleStatus(e, { projectDir, known });
+    if (status.status === 'active') continue;
+    const transition = hex(['lapse', e.file, e.key, e.check.text, status.status, e.evidence, e.end].join('\0'));
+    if (told.has(transition)) continue;
+    told.add(transition);
+    const what =
+      status.status === 'expired'
+        ? `is Expired: its End condition ${e.end} is met`
+        : `is Stale: its evidence ${status.evidence} ${status.why}`;
+    lines.push(
+      `Agent Recall: the Block of the Rule "${e.key}" in ${e.file} is no longer active, because the Rule ${what}. ` +
+        'A Stale or Expired Rule does not block. To keep the Block, revalidate the Rule (confirm or update it); to end it for good, retire the Rule.',
+    );
+  }
+  if (!lines.length) return null;
+  st.lapsed = [...told].slice(-MAX_BREAKS);
+  state.write(projectDir, st);
+  return { systemMessage: lines.join(' ') };
+}
+
+module.exports = { checkEnforce, onBreak, onLapse, parseCheck, activeRules };
