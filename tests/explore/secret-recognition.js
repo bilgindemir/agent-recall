@@ -5,7 +5,7 @@
 // covered phrasings are now a regression test (tests/secret-phrasings.test.js, #30).
 // See docs/acceptance/secret-recognition-exploration.md for the findings.
 //
-//   node tests/explore/secret-recognition.js [--seed 26] [--count 200] [--designed | --held-out]
+//   node tests/explore/secret-recognition.js [--seed 26] [--count 200] [--designed | --held-out | --held-out-2]
 //
 // Default: the exploration's two phrasings and the three assignment controls. --designed: the phrasings
 // #30's prose layer was designed for. --held-out: phrasings fixed before that layer was written and never
@@ -15,7 +15,7 @@
 
 const path = require('node:path');
 const { findSecrets } = require(path.join(__dirname, '..', '..', 'solution', 'scripts', 'lib', 'secrets'));
-const { SHAPES, valuesOf, EXPLORATION, CONTROLS, DESIGNED, HELD_OUT, entropy } = require('../support/secret-values');
+const { SHAPES, valuesOf, EXPLORATION, CONTROLS, DESIGNED, HELD_OUT, HELD_OUT_2, entropy } = require('../support/secret-values');
 
 function option(name, fallback) {
   const at = process.argv.indexOf(`--${name}`);
@@ -23,7 +23,13 @@ function option(name, fallback) {
 }
 const SEED = option('seed', 26);
 const COUNT = option('count', 200);
-const PHRASINGS = process.argv.includes('--designed') ? DESIGNED : process.argv.includes('--held-out') ? HELD_OUT : [...EXPLORATION, ...CONTROLS];
+const PHRASINGS = process.argv.includes('--designed')
+  ? DESIGNED
+  : process.argv.includes('--held-out-2')
+    ? HELD_OUT_2
+    : process.argv.includes('--held-out')
+      ? HELD_OUT
+      : [...EXPLORATION, ...CONTROLS];
 
 /** The properties that decided the old pattern layers' answer, described without the value. */
 function properties(value) {

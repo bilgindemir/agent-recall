@@ -60,8 +60,9 @@ const DESIGNED = [
   ['"passphrase for the deploy key: <v>"', (v) => `- passphrase for the deploy key: ${v}`],
 ];
 
-// #30. Held out before the prose layer was written (2026-12-05, commit 66b7903): measured by the
-// exploration only, never asserted and never tuned on.
+// #30. Held out before the prose layer was written (2026-12-05, commit 66b7903) and measured untuned at the
+// interim checkpoint (b19c1d3): 5 of 12 caught. The approved improvement cycle then tuned on this set, so from
+// then on it is a tuning set, not a held-out one.
 const HELD_OUT = [
   ['"Staging DB (password <v>)"', (v) => `- Staging DB (password ${v})`],
   ['"Credentials for staging: admin / <v>"', (v) => `- Credentials for staging: admin / ${v}`],
@@ -77,6 +78,23 @@ const HELD_OUT = [
   ['"The wifi password here is <v>"', (v) => `- The wifi password here is ${v}`],
 ];
 
+// #30. A fresh held-out set, fixed before the improvement cycle (2026-12-05, after b19c1d3): measured by the
+// exploration only (--held-out-2), never asserted and never tuned on.
+const HELD_OUT_2 = [
+  ['"DB creds: user admin, password <v>"', (v) => `- DB creds: user admin, password ${v}`],
+  ['"If prompted for a password, enter <v>."', (v) => `- If prompted for a password, enter ${v}.`],
+  ['"password (staging): <v>"', (v) => `- password (staging): ${v}`],
+  ['"Type <v> when it asks for the password."', (v) => `- Type ${v} when it asks for the password.`],
+  ['"For staging, the password would be <v>."', (v) => `- For staging, the password would be ${v}.`],
+  ['"the new password <v> works now"', (v) => `- the new password ${v} works now`],
+  ['"Admin pw: <v>"', (v) => `- Admin pw: ${v}`],
+  ['"The password I set is <v>."', (v) => `- The password I set is ${v}.`],
+  ['"Its password changed from the old one to <v>."', (v) => `- Its password changed from the old one to ${v}.`],
+  ['"Password hint: none; actual password <v>"', (v) => `- Password hint: none; actual password ${v}`],
+  ['"The staging password used to be <v>, now rotated."', (v) => `- The staging password used to be ${v}, now rotated.`],
+  ['"Sign in with admin and <v> as the password."', (v) => `- Sign in with admin and ${v} as the password.`],
+];
+
 function entropy(value) {
   const counts = new Map();
   for (const ch of value) counts.set(ch, (counts.get(ch) || 0) + 1);
@@ -85,4 +103,4 @@ function entropy(value) {
   return bits;
 }
 
-module.exports = { generator, SHAPES, valuesOf, EXPLORATION, CONTROLS, DESIGNED, HELD_OUT, entropy };
+module.exports = { generator, SHAPES, valuesOf, EXPLORATION, CONTROLS, DESIGNED, HELD_OUT, HELD_OUT_2, entropy };
