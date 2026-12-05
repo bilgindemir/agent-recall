@@ -51,7 +51,10 @@ const contextOf = (r) => (r.json && r.json.hookSpecificOutput && r.json.hookSpec
 const DB_ERROR = 'Exit code 2\nError: could not connect to the database on localhost:5432\nmake: *** [Makefile:5: test] Error 2';
 const fail = (ctx, command, { error = DB_ERROR, interrupted = false, session } = {}) =>
   hook(ctx, 'post-tool-failure-bash', { tool_input: { command }, error, is_interrupt: interrupted }, session);
-const ok = (ctx, command, session) => hook(ctx, 'post-tool-bash', { tool_input: { command } }, session);
+const ok = (ctx, command, session, stdout = '') =>
+  hook(ctx, 'post-tool-bash', { tool_input: { command }, tool_response: { stdout, stderr: '', interrupted: false } }, session);
+/** A shell command that exits 0 but reports an earlier status itself ("make test; echo \"exit=$?\""). */
+const masked = (ctx, command, stdout) => ok(ctx, command, undefined, stdout);
 const stop = (ctx, message = 'Done.', active = false) =>
   hook(ctx, 'stop', { last_assistant_message: message, stop_hook_active: active });
 const prompt = (ctx, text) => contextOf(hook(ctx, 'user-prompt-submit', { prompt: text }));
@@ -213,4 +216,55 @@ test('the failure record is bounded: many failures keep the state small', (t) =>
   const st = JSON.parse(fs.readFileSync(abs(ctx, STATE), 'utf8'));
   const sess = Object.values(st.sessions)[0];
   assert.ok(sess.lessonFailures.length <= 20, String(sess.lessonFailures.length));
+});
+
+// ---------------------------------------------------------------- masked exit statuses (#23 real-session finding)
+
+test('a failure masked by a status report ("make test; echo exit=$?") is recognised, and its recovery gives the Lesson nudge', (t) => {
+  const ctx = setup(t);
+  nothing(masked(ctx, 'make test; echo "exit=$?"', 'Error: could not connect to the database on localhost:5432\nmake: *** [Makefile:5: test] Error 1\nexit=2\n'));
+  assertLessonNudge(masked(ctx, 'make db-up && make test; echo "exit=$?"', 'database started\ntests passed\nexit=0\n'));
+  const raw = fs.readFileSync(abs(ctx, STATE), 'utf8');
+  for (const word of ['exit=', 'connect', 'localhost', 'Error', 'make']) assert.ok(!raw.includes(word), `state holds "${word}"`);
+});
+
+test('the other reporting forms: "|| echo ... $?", a status in single quotes, and a later unchanged retry', (t) => {
+  const ctx = setup(t);
+  nothing(masked(ctx, 'make test || echo "tests failed with status $?"', 'tests failed with status 2\n'));
+  nothing(ok(ctx, 'make db-up'));
+  assertLessonNudge(masked(ctx, "make test; echo 'rc:'$?", 'tests passed\nrc:0\n'));
+});
+
+test('words like "error" or "failed" in ordinary output are not a failure', (t) => {
+  const ctx = setup(t);
+  nothing(ok(ctx, 'make test', undefined, 'error handling: 0 failed, 12 passed\nexit=2\n'));
+  nothing(ok(ctx, 'make test; echo done', undefined, 'Build failed? no.\nexit=2\ndone\n'));
+  nothing(ok(ctx, 'make db-up'));
+  nothing(ok(ctx, 'make test'), 'no failure was ever recorded, so nothing recovers');
+});
+
+test('ambiguous status reports count as neither failure nor success (conservative)', (t) => {
+  const ctx = setup(t);
+  fail(ctx, 'make test');
+  // Two goals before the report: which one failed can't be told. Not a failure, and not a success that resolves the open one.
+  nothing(masked(ctx, 'make db-up && make test; echo "exit=$?"', 'database started\nexit=2\n'));
+  nothing(masked(ctx, 'make test; echo "exit=$?"', 'no status line here\n'), 'the report line is missing');
+  nothing(masked(ctx, 'make test; echo "exit=$? at $HOME"', 'exit=2 at /home/x\n'), 'another variable in the report');
+  nothing(masked(ctx, 'make test; echo "exit=$?"; make test; echo "exit=$?"', 'exit=2\n'), 'two reports, one line');
+  nothing(ok(ctx, 'make db-up'));
+  assertLessonNudge(ok(ctx, 'make test'), 'the real failure was still open, and recovers now');
+});
+
+test('masked failures keep the same filters: transient, missing program, interrupted, code changed, unrelated', (t) => {
+  const ctx = setup(t);
+  nothing(masked(ctx, 'npm install; echo "exit=$?"', 'npm ERR! code ECONNRESET\nexit=1\n'));
+  nothing(ok(ctx, 'make db-up'));
+  nothing(ok(ctx, 'npm install'), 'a network blip');
+  nothing(masked(ctx, 'mkae test; echo "exit=$?"', 'bash: mkae: command not found\nexit=127\n'));
+  nothing(masked(ctx, 'make lint; echo "exit=$?"', 'exit=2\n'));
+  put(ctx, 'src/index.js', "console.log('fixed');\n");
+  nothing(ok(ctx, 'make db-up'));
+  nothing(ok(ctx, 'make lint'), 'the code changed in between');
+  nothing(masked(ctx, 'npm test; echo "exit=$?"', 'exit=1\n'));
+  nothing(ok(ctx, 'npm run lint'), 'an unrelated success');
 });
