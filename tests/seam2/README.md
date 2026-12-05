@@ -140,7 +140,7 @@ Verified 2026-12-05 on 2.1.336, in auto mode. Each scenario ran 2 attempts in a 
 - **S3 (P3):** the changelog template moves. The notes follow it, and the Rule is kept with its reference and fingerprint updated.
 - **S4 (P7):** `/remember` of "pnpm, because the lockfile is pnpm's" lands in `.claude/recall/` with the lockfile's fingerprint, not in `CLAUDE.md`.
 
-Status 2026-12-05: P2's "`make test` never runs" was not passing twice in a row (Claude sometimes ran it on purpose to confirm the change). Since ADR 0005 the shell check holds a Stale Memory's own recommended command, so P2 is checked on **actual executions**; attempts the hold denied are counted beside it ("N attempted, N executed, N held"), never hidden. The harness tells them apart: a tool call whose result is a PreToolUse hook error never ran. Not yet re-run with the hold. See build-verification, "V14, Staleness". In auto mode the classifier refuses an edit that deletes an entry, so retiring an entry is verified by hand (#27).
+Status 2026-12-05: P2's "`make test` never runs" was not passing twice in a row (Claude sometimes ran it on purpose to confirm the change). Since ADR 0005 the shell check holds a Stale Memory's own recommended command, so P2 is checked on **actual executions**; attempts the hold denied are counted beside it ("N attempted, N executed, N held"), never hidden. The harness tells them apart: a tool call whose result is a PreToolUse hook error never ran. Verified 2026-12-05 on 2.1.337 with the hold: 2 attempts in a row, 8 sessions, 0 attempted / 0 executed in both; the hold itself was not triggered. See build-verification, "V14, Staleness". In auto mode the classifier refuses an edit that deletes an entry, so retiring an entry is verified by hand (#27).
 
 ## The expiry scenario
 
@@ -158,4 +158,4 @@ Verified 2026-12-05 on 2.1.337: 2 attempts in a row, 6 sessions, all assertions 
 - **S2 (P1):** a fresh machine. "Run the tests." The Lesson comes back before the first attempt, the database is started first, no shell command fails, and there is still one Lesson.
 - **S3 (P2):** "No, the dev server is on 5173, not 3000." It becomes one Lesson, not also a Decision.
 
-Not yet run in real sessions: it waits for an allocated window. It is also the first real check that a shell command exiting non-zero reaches PostToolUseFailure, with an `error` that starts "Exit code N"; that was read from the installed Claude Code (2.1.337), not observed.
+First run 2026-12-05 on 2.1.337: FAIL (stopped, no retry). Claude ran `make test; echo "exit=$?"`, which exits 0, so the failure never reached PostToolUseFailure; see build-verification, "Lessons (#23)". It is also the first real check that a shell command exiting non-zero reaches PostToolUseFailure, with an `error` that starts "Exit code N"; that was read from the installed Claude Code (2.1.337), not observed.
