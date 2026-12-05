@@ -1,5 +1,7 @@
 # A checkable Rule blocks after one reminded Break, with a visible mark
 
+> The check and blocking-mark formats, weakening edits and human authorisation are made concrete in [ADR 0006](0006-rule-checks-and-the-blocking-mark.md).
+
 A **Rule** can **Block** only if it carries a deterministic check: an edit, write or delete on a path pattern, or a recognisable command pattern. A prose-only Rule stays a reminder forever. The first confirmed **Break** of an active, checkable Rule gets a reminder straight after it. The next matching attempt is **denied** before it runs. The escalation is kept in two places: guarded working state, and a visible blocking mark on the authoritative Rule. Either one is enough to block. Decided in [When a reminder becomes a block](https://github.com/bilgindemir/agent-recall/issues/9).
 
 ## Considered options
