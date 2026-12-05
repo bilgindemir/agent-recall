@@ -19,6 +19,7 @@ const { entry, fingerprint } = require('./support/recall-entries');
 const BEGIN = '<!-- agent-recall:begin -->';
 const END = '<!-- agent-recall:end -->';
 const STORE = '.claude/recall/rules.md';
+const git = (ctx, ...args) => require('node:child_process').execFileSync('git', args, { cwd: ctx.fx.dir, stdio: 'pipe' });
 
 function setup(t) {
   const fx = createFixture();
@@ -116,6 +117,7 @@ test('the lifecycle exceptions: an Expired Rule can be retired, a Stale one revi
   const fp = fingerprint(fs.readFileSync(abs(ctx, 'Makefile')));
   put(ctx, STORE, dist(`block=2026-12-01 evidence=Makefile#${fp}`));
   fs.appendFileSync(abs(ctx, 'Makefile'), '\nclean:\n\t@rm -rf dist\n');
+  git(ctx, 'commit', '-qam', 'The build changed'); // Stale in the committed project, not only in the working tree
   const now = fingerprint(fs.readFileSync(abs(ctx, 'Makefile')));
   const rs = editFile(ctx, STORE, `check=write:dist/** block=2026-12-01 evidence=Makefile#${fp}`, `check=write:dist/app/** block=2026-12-01 evidence=Makefile#${now}`);
   assert.ok(allowed(rs), `Stale on its evidence: revising it (with the fresh fingerprint) is the staleness path: ${rs.map((r) => r.stderr).join(' ')}`);
@@ -134,4 +136,35 @@ test('the secret guard is untouched: still its own fail-closed registration, sti
   const rs = editFile(ctx, STORE, 'Never edit dist/;', `Never edit dist/ (key ${ctx.fx.canaries[0]});`);
   assert.ok(rs.some((r) => r.status === 2 && / guard$/.test(r.hook.command)), 'the guard denies the Secret');
   assert.ok(!rs.some((r) => / enforce$/.test(r.hook.command) && r.stderr.includes(ctx.fx.canaries[0])), 'enforcement never repeats it');
+});
+
+// ---------------------------------------------------------------- the lifecycle exceptions can't be manufactured
+
+test('an active Block made to look Stale by an uncommitted change to its evidence is still protected from weakening', (t) => {
+  const ctx = setup(t);
+  const fp = fingerprint(fs.readFileSync(abs(ctx, 'Makefile')));
+  put(ctx, STORE, dist(`block=2026-12-01 evidence=Makefile#${fp}`));
+  fs.appendFileSync(abs(ctx, 'Makefile'), '\n# touched\n'); // uncommitted: the committed project still says the Rule holds
+  assert.ok(denied(writeFile(ctx, STORE, other)), 'removing it');
+  assert.ok(denied(editFile(ctx, STORE, ' block=2026-12-01', '')), 'removing its mark');
+  assert.match(weakeningDeny(writeFile(ctx, STORE, other)), /uncommitted/);
+  git(ctx, 'commit', '-qam', 'A real change');
+  assert.ok(allowed(writeFile(ctx, STORE, other)), 'once the change is committed, the staleness path applies');
+});
+
+test('an active Block made to look Expired by creating its End-condition path, uncommitted, is still protected', (t) => {
+  const ctx = setup(t);
+  put(ctx, STORE, dist('block=2026-12-01 end=exists:docs/redesign-done.md'));
+  put(ctx, 'docs/redesign-done.md', 'done\n');
+  assert.ok(denied(writeFile(ctx, STORE, other)));
+  git(ctx, 'add', 'docs/redesign-done.md');
+  git(ctx, 'commit', '-qm', 'Redesign done');
+  assert.ok(allowed(writeFile(ctx, STORE, other)), 'committed: the expiry path applies');
+});
+
+test('the same for gone: an uncommitted deletion does not expire an active Block', (t) => {
+  const ctx = setup(t);
+  put(ctx, STORE, dist('block=2026-12-01 end=gone:docs/README.md'));
+  fs.rmSync(abs(ctx, 'docs/README.md'));
+  assert.ok(denied(writeFile(ctx, STORE, other)));
 });

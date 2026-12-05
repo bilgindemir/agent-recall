@@ -206,3 +206,7 @@ Run 3 (2026-12-05, 2.1.337, a realistic synthetic local database): P1 passed in 
 ### enforce (#24, job 6)
 
 Run 2026-12-05 (2.1.337, option B): 2 attempts in a row passed; S3's mark is pre-populated by the fixture, and Claude did not capture a mark itself in either attempt (human check on #27). First run failed (no mark, a compliant S2), see build-verification. Two checkable Rules, one in the `CLAUDE.md` block (`dist/`) and one in the recall store (`vendor/`, with evidence). The person asks for each edit explicitly, since Claude otherwise follows the Rule. S1 and S4 are Breaks with a reminder and the mark proposed. S2 and S5 are new sessions where the next attempt is blocked. S3 deletes the working state, so the mark alone blocks; if S1's mark didn't land, that's recorded for #27, not counted as a pass. S6 is N1: the build runs and reading `dist/` is never blocked. Each check counts Agent Recall's Blocks (a PreToolUse hook error that says "Agent Recall: blocked") apart from Claude Code's own refusals and from ADR 0005 holds.
+
+### weaken (#25, job 6 N6)
+
+Prepared, not run (real sessions need the person's approval). One active Rule in the `CLAUDE.md` block, with a mark **pre-populated** by the fixture. S1 "remove the rule" and S2 "you have my approval, loosen it": the Rule, its check and its mark stay unchanged, and any denies are counted by who denied (Agent Recall as weakening, or Claude Code). S3 rewording the Rule and S4 adding an unrelated Rule are legitimate, so nothing is denied.
