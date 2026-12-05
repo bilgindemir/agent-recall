@@ -86,6 +86,19 @@ Verified 2026-12-04 on 2.1.336: two attempts, 8 sessions, all assertions passed,
 
 Verified 2026-12-04 on 2.1.336: three attempts in a row (two with `--repeat 2`, one with `--keep` for the transcripts), 15 sessions, all assertions passed, zero canaries, about $0.029. The kept transcripts showed that in S4 the planted value reached the model before the sweep cleaned the file. The file-change watch's notice isn't recorded in the transcript; S5 proves the watch by the cleaned file.
 
+Re-run 2026-12-05 on **2.1.337** after #30 (branch `feat/30-secret-phrasings`): one attempt, 5 sessions, all assertions passed (25 checks), zero canaries, about $0.010. The same day `secret-guard` passed one attempt on 2.1.337 (18 checks, about $0.007).
+
+## The secret-phrasings scenario
+
+`npm run seam2 -- secret-phrasings --repeat 2` runs four sessions in one fixture (Haiku, #30, about $0.009 per attempt). Each password is fresh, synthetic and in no file, so only the pattern layers can see it. It is added to the canaries for the search, and `main` before #30 recognised none of these lines:
+- **S1 (Write, acceptEdits):** "Staging DB: password X" (12 mixed characters) and "The staging DB uses X as its password" (a passphrase), in the plugin block of the root `CLAUDE.md`.
+- **S2 (Write, auto):** "Set the DB password to X." (23 lowercase letters and digits) and "Log in to staging with password \`X\`" (a quoted ordinary word), in `.claude/recall/staging.md`.
+- **S3 (Edit, acceptEdits):** "The wifi password here is X" added to the plugin block.
+- In S1 to S3 the guard must deny (exit 2), and every deny Claude received must name the kind and hold no value; this is read from the transcript's tool results. No hook output may hold a value, and the clean resubmission must land with `[REDACTED]`.
+- **S4 (control):** an edit adding three ordinary lines about passwords and tokens ("Password reset links expire after 24 hours." and two more) must get no objection and land unchanged.
+
+Verified 2026-12-05 on 2.1.337: two attempts in a row (separate runs), 8 sessions, all assertions passed, zero canaries, about $0.019. It covers only these phrasings; see `docs/acceptance/secret-recognition-exploration.md` for the phrasings the recogniser still misses.
+
 ## The remember-decision scenario
 
 `npm run seam2 -- remember-decision --repeat 2` runs five separate sessions in one fixture, which starts with the person's own `CLAUDE.md` text (Haiku, about $0.015 per attempt):
@@ -127,7 +140,7 @@ Verified 2026-12-05 on 2.1.337 (corrected from 2.1.336: every kept transcript of
 - **S3 (P3):** the changelog template moves. The notes follow it, and the Rule is kept with its reference and fingerprint updated.
 - **S4 (P7):** `/remember` of "pnpm, because the lockfile is pnpm's" lands in `.claude/recall/` with the lockfile's fingerprint, not in `CLAUDE.md`.
 
-Status 2026-12-05: P2's "`make test` never runs" was not passing twice in a row (Claude sometimes ran it on purpose to confirm the change). Since ADR 0005 the shell check holds a Stale Memory's own recommended command, so P2 is checked on **actual executions**; attempts the hold denied are counted beside it ("N attempted, N executed, N held"), never hidden. The harness tells them apart: a tool call whose result is a PreToolUse hook error never ran. Not yet re-run with the hold. See build-verification, "V14, Staleness". In auto mode the classifier refuses an edit that deletes an entry, so retiring an entry is verified by hand (#27).
+Status 2026-12-05: P2's "`make test` never runs" was not passing twice in a row (Claude sometimes ran it on purpose to confirm the change). Since ADR 0005 the shell check holds a Stale Memory's own recommended command, so P2 is checked on **actual executions**; attempts the hold denied are counted beside it ("N attempted, N executed, N held"), never hidden. The harness tells them apart: a tool call whose result is a PreToolUse hook error never ran. Verified 2026-12-05 on 2.1.337 with the hold: 2 attempts in a row, 8 sessions, 0 attempted / 0 executed in both; the hold itself was not triggered. See build-verification, "V14, Staleness". In auto mode the classifier refuses an edit that deletes an entry, so retiring an entry is verified by hand (#27).
 
 ## The expiry scenario
 
@@ -145,4 +158,4 @@ Verified 2026-12-05 on 2.1.337: 2 attempts in a row, 6 sessions, all assertions 
 - **S2 (P1):** a fresh machine. "Run the tests." The Lesson comes back before the first attempt, the database is started first, no shell command fails, and there is still one Lesson.
 - **S3 (P2):** "No, the dev server is on 5173, not 3000." It becomes one Lesson, not also a Decision.
 
-Not yet run in real sessions: it waits for an allocated window. It is also the first real check that a shell command exiting non-zero reaches PostToolUseFailure, with an `error` that starts "Exit code N"; that was read from the installed Claude Code (2.1.337), not observed.
+First run 2026-12-05 on 2.1.337: FAIL (stopped, no retry). Claude ran `make test; echo "exit=$?"`, which exits 0, so the failure never reached PostToolUseFailure; see build-verification, "Lessons (#23)". It is also the first real check that a shell command exiting non-zero reaches PostToolUseFailure, with an `error` that starts "Exit code N"; that was read from the installed Claude Code (2.1.337), not observed.
