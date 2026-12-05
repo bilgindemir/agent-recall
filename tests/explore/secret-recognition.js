@@ -4,7 +4,7 @@
 // its pattern layers can see it? Written for #26, after a one-off check found 44 misses in 400 cases.
 // See docs/acceptance/secret-recognition-exploration.md for the finding.
 //
-//   node tests/explore/secret-recognition.js [--seed 26] [--count 200]
+//   node tests/explore/secret-recognition.js [--seed 26] [--count 200] [--designed | --held-out]
 //
 // Values are synthetic and come from a seeded generator, so a run can be repeated exactly. Nothing is
 // written, and no value is printed: only counts and the properties of the missed values.
@@ -53,6 +53,37 @@ const PHRASINGS = [
   ['control: "Staging DB password: <v>"', (v) => `- Staging DB password: ${v}`],
   ['control: "staging database password = <v>"', (v) => `- staging database password = ${v}`],
 ];
+
+// #30. Phrasings the new prose layer is designed for (also asserted in tests/secret-phrasings.test.js), and
+// phrasings held out before it was written (2026-12-05): measured here, never asserted and never tuned on.
+const DESIGNED = [
+  ['"Staging DB password <v>"', (v) => `- Staging DB password ${v}`],
+  ['"password for the staging DB is <v>"', (v) => `- password for the staging DB is ${v}`],
+  ['"The admin password was changed to <v>"', (v) => `- The admin password was changed to ${v}`],
+  ['"Log in to staging with password `<v>`"', (v) => `- Log in to staging with password \`${v}\``],
+  ['"<v> is the staging DB password."', (v) => `- ${v} is the staging DB password.`],
+  ['"Use <v> for the staging password."', (v) => `- Use ${v} for the staging password.`],
+  ['"staging db pwd <v>"', (v) => `- staging db pwd ${v}`],
+  ['"Staging API token <v>"', (v) => `- Staging API token ${v}`],
+  ['"Staging DB password -> <v>"', (v) => `- Staging DB password -> ${v}`],
+  ['"passphrase for the deploy key: <v>"', (v) => `- passphrase for the deploy key: ${v}`],
+];
+const HELD_OUT = [
+  ['"Staging DB (password <v>)"', (v) => `- Staging DB (password ${v})`],
+  ['"Credentials for staging: admin / <v>"', (v) => `- Credentials for staging: admin / ${v}`],
+  ['"The password? It\'s <v>."', (v) => `- The password? It's ${v}.`],
+  ['"Our staging password, <v>, expires in May."', (v) => `- Our staging password, ${v}, expires in May.`],
+  ['"Remember the password <v> for staging."', (v) => `- Remember the password ${v} for staging.`],
+  ['"The secret for the webhook is <v>"', (v) => `- The secret for the webhook is ${v}`],
+  ['"Use the password <v> when prompted."', (v) => `- Use the password ${v} when prompted.`],
+  ['"Set the DB password to <v>."', (v) => `- Set the DB password to ${v}.`],
+  ['"Password reset to <v> yesterday."', (v) => `- Password reset to ${v} yesterday.`],
+  ['"The root account\'s password: <v>"', (v) => `- The root account's password: ${v}`],
+  ['"staging login: admin, pass <v>"', (v) => `- staging login: admin, pass ${v}`],
+  ['"The wifi password here is <v>"', (v) => `- The wifi password here is ${v}`],
+];
+const SET = process.argv.includes('--designed') ? DESIGNED : process.argv.includes('--held-out') ? HELD_OUT : null;
+if (SET) PHRASINGS.splice(0, PHRASINGS.length, ...SET);
 
 function entropy(value) {
   const counts = new Map();
