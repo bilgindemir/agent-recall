@@ -26,7 +26,7 @@ Everything it keeps is plain Markdown in your project, in files you can read, re
 
 | | Status |
 |---|---|
-| Node.js **v26.14.0** (the development machine, through nvm), with Claude Code 2.1.336 and 2.1.337 on Linux | **Verified:** the deterministic suite (318 tests) and real headless sessions |
+| Node.js **v26.14.0** (the development machine, through nvm), with Claude Code 2.1.336 and 2.1.337 on Linux | **Verified:** the deterministic suite (337 tests) and real headless sessions |
 | Node.js 20, 22 and 24 | **Not run yet** (#29). The plugin uses only Node's built-in modules and no npm packages. |
 | macOS | **Not run yet** |
 | **The organiser's scoring machine** | **Unconfirmed.** The organiser is checking the Node.js version with the challenge owner. Until then the minimum supported version is not stated. |
@@ -110,11 +110,14 @@ Details: [docs/acceptance/build-verification.md](docs/acceptance/build-verificat
 
 ## Known Claude Code permission limitations
 
-Measured on Claude Code 2.1.337 in headless sessions, and not yet checked by hand in interactive sessions (#27):
+Measured on Claude Code 2.1.337, in headless sessions and in the interactive checks of #27:
 - **Claude Code may refuse edits under `.claude/`.** In some permission modes it refused Claude's edits to `.claude/recall/` as a "sensitive file". This affects keeping, updating and retiring Memories stored there, and adding a blocking mark. In auto mode, the classifier has also refused retiring a Memory as a "destructive" action. In those cases the Memory stays as it was, and Stale or Expired entries stay excluded from recall.
-- **Claude Code refuses `cd <dir> && <write>` commands** before any hook runs. Such a refusal isn't an Agent Recall Block, and isn't counted as one.
+- **Headless Claude Code refused `cd <dir> && <write>` commands** before any hook runs. In interactive default, acceptEdits and auto (H9), such commands ran. A refusal like this isn't an Agent Recall Block, and isn't counted as one.
 - **These refusals are Claude Code's, not the plugin's.** Agent Recall's own denials always start with "Agent Recall:".
-- **Not verified:** folder trust (whether hooks wait for the trust prompt), behaviour after automatic compaction, and how proposals appear in interactive modes. The checklist is [docs/acceptance/human-verification.md](docs/acceptance/human-verification.md).
+- **Interactive (#27, 2.1.337):** Claude Code's folder-trust prompt came before any visible Agent Recall notice. Whether a hook ran before trust is not established.
+- **Store edits need approval:** in default and acceptEdits, Claude Code asked the person to approve edits to `.claude/recall/`; auto allowed them.
+- **Not tested:** automatic compaction, and bypassPermissions.
+- Results and the checklist: [docs/acceptance/build-verification.md](docs/acceptance/build-verification.md), [docs/acceptance/human-verification.md](docs/acceptance/human-verification.md).
 
 ## How it was verified
 
