@@ -145,6 +145,18 @@ test('the tool calls Claude made are available to checks, in order', () => {
   ]);
 });
 
+test('#34 diagnostics: hook responses and tool calls carry their position in the stream, so checks can order them', () => {
+  const { parseStream } = require('./seam2/harness');
+  const lines = [
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a', name: 'Skill', input: { skill: 'agent-recall:remember' } }] } },
+    { type: 'system', subtype: 'hook_response', hook_event: 'Stop', hook_name: 'Stop', outcome: 'success', exit_code: 0, output: '{"decision":"block","reason":"keep it"}' },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'b', name: 'Write', input: { file_path: '/x/.claude/recall/rules.md' } }] } },
+  ].map((e) => JSON.stringify(e));
+  const { hooks, toolUses } = parseStream(lines.join('\n'));
+  assert.deepEqual(toolUses.map((u) => [u.name, u.at]), [['Skill', 0], ['Write', 2]]);
+  assert.deepEqual(hooks.map((h) => [h.event, h.at]), [['Stop', 1]]);
+});
+
 test('each tool call says whether it actually ran: a call a hook denied is an attempt, not an execution (ADR 0005)', () => {
   const { parseStream } = require('./seam2/harness');
   const lines = [
