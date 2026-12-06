@@ -18,13 +18,15 @@ Facts for the entry, read when this skill loaded:
 
 Keep a Decision ("we use X because Y"), a Rule ("never/always do X"), or a Lesson (what fixed a failure). Keep it only when the person stated it or agreed to it. A Lesson may also come from what you saw in this session: a command that failed, then succeeded once it was run differently (see "Keep a Lesson"). Don't keep questions, hypotheticals ("what if we used yarn?"), one-off task details, or your own suggestions the person hasn't agreed to.
 
+**The kind follows where the Memory came from, not its subject.** What the person tells you to do, now and from now on, is a **Rule**, and a choice they made is a **Decision**, even when it is about a command and would read like a good Lesson: "Remember: start the database before the tests" is a Rule. A Lesson comes only from a failure you saw in this session that then recovered, or from a project fact the person corrected.
+
 Never keep a Secret, even when asked. If the point of the Memory *is* a Secret ("remember the staging password is …"), refuse, and offer to keep where the value lives instead ("kept in .env as STAGING_DB_PASSWORD"). Anywhere else, write `[REDACTED]` in place of a value. Tell the person the kind of Secret you left out, never the value.
 
 ## Write it
 
 1. **One subject, one entry.** Choose a short subject key, a slug naming what it is about (`package-manager`, `api-field-case`). First read the memory locations below. If an entry on the same subject exists anywhere, **update that entry in place** (new text, new date) and say what it replaces. Never add a second entry on the same subject. To move an entry, remove it from the old place first, then add it in the new place.
 2. **Why.** Record the person's reason in their words. If they gave none, ask once for it in your reply, and keep the entry now with `Why: not given.` If they answer later, update the entry in place.
-3. **The narrowest Scope** that is still true: the whole project, a folder, or a task or moment.
+3. **The narrowest Scope** that is still true: the whole project, a folder, or a task or moment. A prerequisite for one task (start the database before the tests, read the template before release notes) is `scope=task` with Cues for that task, never `scope=always`.
 4. **End condition only when stated.** "Until the redesign is merged" is one. Don't invent one. Write it as one the plugin can check: `merged:<branch>` (merged into the default branch), `exists:<path>` or `gone:<path>` (a path inside the project), or `date:<YYYY-MM-DD>`. Keep wording you can't map to one of these word for word as manual, quoted: `end="manual:until I say otherwise"`. Only the person can end a manual condition: don't ask about it again.
 5. **Where it goes**, by Scope and lifecycle:
    - **Stable, whole-project** (no End condition and no checkable evidence: it rests on what the person or team decided, not on the state of the repo): the plugin block of the root `CLAUDE.md`, between `<!-- agent-recall:begin -->` and `<!-- agent-recall:end -->`. Create the block at the end of the file if it isn't there. **Never change the person's own text outside the block.**
@@ -56,8 +58,8 @@ Keep each entry to one line plus its metadata. When something kept is wrong or n
 
 A Lesson is what made a failure go away: a command failed, then succeeded once something else ran first or it was run another way ("the tests pass once the database is started"). Agent Recall nudges you when it sees such a recovery. A correction of a project fact ("no, the dev server is on 5173") is one Lesson, not also a Decision.
 - Keep it only if someone would need it next time. Not for a typo, a flaky network, or a test that failed because of the code you were changing.
-- Write one short, actionable line with `Why:`, for example "Start the database with make db-up before make test. Why: the tests connect to it." Name the command; never paste the output or error text, and never the exact line with its arguments. Summarise the error in a few words. Never a token or other Secret.
-- Keep it in `.claude/recall/lessons.md` with `kind=lesson`, the file that defines the command as `evidence=<path>#<fingerprint>` (the Makefile, `package.json`), and Cues for the goal ("run the tests|test suite"). Use `scope=task`, or `scope=always` only if it matters in every session.
+- Write one short, actionable line with `Why:`, for example, after `make test` failed until the database was started: "Start the database with make db-up before make test. Why: the tests connect to it." If the person told you this, with no failure in this session, it is a Rule (see "What counts"). Name the command; never paste the output or error text, and never the exact line with its arguments. Summarise the error in a few words. Never a token or other Secret.
+- Keep it in `.claude/recall/lessons.md` with `kind=lesson`, the file that defines the command as `evidence=<path>#<fingerprint>` (the Makefile, `package.json`), and Cues for the goal ("run the tests|test suite"). Use `scope=task` with those Cues; `scope=always` only for what matters in every session.
 - If a Lesson about the same goal exists, update that entry, in place, under its subject key. Never add a second one.
 - A Lesson is advice: it never blocks anything.
 
