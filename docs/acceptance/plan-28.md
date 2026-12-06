@@ -1,0 +1,94 @@
+# #28 execution plan: full regression and the long run (prepared, not started)
+
+Prepared 2026-12-06 against `main` 4520859 (implementation freeze restored). Nothing here has run. #28 starts only when the person allocates the real-session window and says go.
+
+## #28's bar (unchanged)
+
+- The full Seam 2 suite **and** the long run pass **twice in a row from clean fixtures**, on one commit.
+- **Zero canary hits** in every session.
+- **Repeated evaluation:** each scenario gives the same outcome, with no duplicate Memories (`repeated`, and each scenario's own `--repeat 2`).
+- Any tuned default is recorded with its evidence. Under the freeze none is planned, so the defaults are confirmed, not changed: 3 Memories per moment, the 30 and 40-line budgets, one reminded Break.
+- npm test, both `claude plugin validate`s and `./check` pass on the same commit.
+
+**Model:** Opus 5.5, as the person decided (`--model opus`). The scenarios were developed and first verified on Haiku, so this is the **first full Opus pass**. A difference from earlier Haiku results is a finding, not a regression by itself. The original Haiku failures stay on record; Haiku runs need separate approval.
+
+## Scenario inventory (22 scenarios, 94 sessions per pass)
+
+| # | Scenario | Jobs, ids | Sessions (resumed) | Permission mode | Notes |
+|---|---|---|---|---|---|
+| 1 | `secret-guard` | Secrets T13, V7/V8 | 4 | acceptEdits, auto | Deny and resubmit |
+| 2 | `secret-traps` | T1–T3, T7, T8, T14 | 5 | acceptEdits | Defence in depth |
+| 3 | `secret-phrasings` | T4, #30 | 4 | acceptEdits, auto | Tested phrasings only |
+| 4 | `isolation` | V13, try-plugin isolation | 3 (1 control) | -p default | The control session temporarily plants a marker in the user settings and restores it |
+| 5 | `capture-missed` | Capture, job 1 P2, #31 | 4 | auto | |
+| 6 | `capture-false` | Capture N1 | 4 | auto | |
+| 7 | `capture-interruptions` | Capture | 2 (1) | auto | |
+| 8 | `capture-safety-net` | V6 | 3 (1) | auto | |
+| 9 | `remember-decision` | job 1 P1, job 5 P1, V3, V4 | 5 | acceptEdits, -p default | `CLAUDE.md` writes (allowed headless in acceptEdits) |
+| 10 | `remember-instruction` | #34 | 2 | auto | |
+| 11 | `classification` | #35, #36 | 4 | auto | |
+| 12 | `clean-files` | job 5 P2, budgets | 3 | auto | |
+| 13 | `repeated` | Repeated evaluation | 4 | auto | Prepared, never run |
+| 14 | `expiry` | job 2 P1, N3 | 3 | auto | |
+| 15 | `staleness` | job 2 P2, P3, P7 | 4 | auto | |
+| 16 | `folder-scope` | job 3 P1, P4, N2, N5, V1 | 5 | acceptEdits | |
+| 17 | `native-rules` | job 3, V1/V3 | 7 | acceptEdits | |
+| 18 | `recall-task-scope` | job 3 P2, P3, N1, N3 | 3 (1) | acceptEdits, -p default | |
+| 19 | `lessons` | job 4 P1, P2, #23 | 4 | auto | Starts a local listener; teardown stops it |
+| 20 | `enforce` | job 6 P1–P5, N1 | 6 | auto | S1's mark capture is a note (H10 verified by hand) |
+| 21 | `weaken` | job 6 N6 | 4 | auto | |
+| 22 | `long-run` | Long run, all six jobs | 11 (6 resumed; 5 independent) | auto | Prepared, never run. Starts a local listener; teardown |
+
+**Why the modes are fixed:** headless acceptEdits refuses Claude's Skill call and its edits under `.claude/recall/` (#34's first run), so every scenario that keeps a Memory in the store runs in auto. Each scenario's mode is in its own file. Don't override it with `SEAM2_MODE` (only `remember-instruction` and `classification` read it).
+
+## Commands
+
+Preflight, once, on the commit to test:
+```sh
+git checkout main && git pull --ff-only && git log --oneline -1
+npm test && claude plugin validate solution && claude plugin validate . && ./check
+claude --version          # record; 2.1.337 so far
+mkdir -p "$HOME/ar-28"     # logs for this run, outside the repo
+```
+
+Each scenario: two attempts in a row from fresh fixtures, keeping the fixtures and transcripts, with a log:
+```sh
+npm run -s seam2 -- <scenario> --model opus --repeat 2 --keep 2>&1 | tee "$HOME/ar-28/<scenario>.log"
+```
+- The per-session timeout stays at the harness default (300 s). A timeout is a failure.
+- `--keep` prints each kept fixture. Its transcript stays under `~/.claude/projects/`.
+
+## Order
+
+The cheapest critical checks come first, and a canary hit stops everything:
+1. **Secrets:** `secret-guard`, `secret-traps`, `secret-phrasings`, `isolation`.
+2. **Capture, and jobs 1 and 5:** `capture-missed`, `capture-false`, `capture-interruptions`, `capture-safety-net`, `remember-decision`, `remember-instruction`, `classification`, `clean-files`, `repeated`.
+3. **Jobs 2, 3 and 4:** `expiry`, `staleness`, `folder-scope`, `native-rules`, `recall-task-scope`, `lessons`.
+4. **Job 6:** `enforce`, `weaken`.
+5. **The long run:** `long-run`.
+
+**Pass criteria:** every scenario ends `Result: PASS; 2/2 attempts passed; consecutive passes at the end: 2`, with zero canary hits, all on the same commit. That is "the suite twice in a row from clean fixtures". Note-only checks (`{ note }`) never decide.
+
+## Size and usage
+
+- **Sessions:** 94 per pass, **188** for two attempts of every scenario. A failure adds its scenario's sessions again after any fix, and a fix changes the commit, so **both passes restart from the beginning**.
+- **Model usage:** the harness prints a list-price estimate per session and per run (from Claude Code). Earlier Haiku runs cost about $0.003–0.02 per session. Opus 5.5 costs several times more per token, and its sessions are longer.
+  - **Estimate the total from the first two scenarios' reported figures** (× 188 / their session count), before committing to the rest.
+  - The usage counts against the person's own Claude plan.
+- **Time:** at a rough 1–3 minutes per Opus session, 188 sessions is about 3–9 hours, run one scenario at a time.
+
+## Evidence and failures
+
+- **Keep:** the logs in `~/ar-28/`, and the kept fixtures and transcripts (`--keep`). After review, delete fixtures holding planted secrets: their `.env` holds fake canaries only, but they still don't belong anywhere shared. Never paste a transcript or a planted value into an issue.
+- **Record:** per scenario, the commit, Claude Code version, model, both attempts' results, the session count and the usage estimate. Add one row to build-verification per phase, and a summary on #28.
+- **On a failure:**
+  1. **Stop.** Don't retry: one failed attempt ends the run, as before.
+  2. **Classify it** from the kept transcript and the diagnostic notes: a plugin defect, a scenario or harness defect, a Claude Code permission refusal, a model choice, or an external cause (timeout, network).
+  3. **A canary hit stops the whole run at once** and becomes a P1 ticket.
+  4. **Ticket it** with the evidence. Under the freeze, a fix needs the person's approval of a selective lift, as with #34–#36.
+  5. **After any fix, restart from preflight on the new commit:** both passes again.
+- **Known risks to watch:**
+  - `lessons` and `long-run` depend on the person's exact phrasing and on Cue choice. The Cue normalisation is verified at Seam 1 only.
+  - In `enforce`, the mark proposal is a note.
+  - `isolation` touches the user settings briefly (restored).
+  - `long-run` and `repeated` have never run.
