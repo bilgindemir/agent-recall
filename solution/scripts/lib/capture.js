@@ -79,8 +79,12 @@ const SIGNALS = [
   /(?<!\b(?:where|how|when|if|whether|why|what|that)\s+)\b(?:let'?s|let us|we(?:'ll| will| are going to|'re going to|'ve| have)?)\s+(?:just\s+)?(?:go with|stick with|stay with|keep using|use|switch to|move to|moved to|switched to|switched from|moved from|migrated (?:from|to)|standardi[sz]e on|settle on|settled on|decided|agreed|prefer)\b(?<!\buse(?=\s+(?:this|that|these|those|it|them)\b))/i,
   /\b(?:we're|we are)\s+(?:going with|sticking with|switching to|moving to|standardi[sz]ing on)\b|^(?:stick with|go with|stay with|going with|sticking with|switch to)\b/i,
   /\b(?:the|our) (?:team|project) (?:decided|agreed|uses|prefers|knows|wants|expects)\b|\b(?:our|the) (?:convention|rule|policy) (?:is|here is)\b|\b(?:our|the) convention\b/i,
-  // an earlier instruction said again, or a fact to keep: "like I said", "remember that…"
-  /\bhow (?:we|the team|our team) (?:do|does|work|works) (?:it|things)\b|\b(?:like I said|as I said|as I mentioned|I told you|I already said|keep in mind|don't forget|for the record|remember that)\b/i,
+  // an earlier instruction said again, or a fact to keep: "like I said", "keep in mind…"
+  /\bhow (?:we|the team|our team) (?:do|does|work|works) (?:it|things)\b|\b(?:like I said|as I said|as I mentioned|I told you|I already said|keep in mind|don't forget|for the record)\b/i,
+  // #34: "remember" as an instruction: at the start of a sentence (after "please", "and", "also", "but", "so", "just"),
+  // then ":", ",", a dash, "to", "that", "this" or "the following". "Remember: …", "Remember to …", "Please remember
+  // that …". Not recollection or negation ("I remember that…", "No need to remember that", "remember when…").
+  /^(?:(?:please|and|also|but|so|just)\b,?\s+)*remember\b(?:\s*[:,\u2013\u2014-]|\s+(?:to|that|this|the following)\b)/i,
   // a fact stated against a wrong one: "the dev server is on 5173, not 3000"
   /\b(?:is|are|runs|lives|uses)\b[^,]*,\s*not\b/i,
   // a Rule with an End condition: "leave X alone until Y"

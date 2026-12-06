@@ -106,9 +106,11 @@ function parseStream(stdout) {
       // not an event
     }
   }
+  // `at` is the event's position in the stream, so a check can order hook responses and tool calls (#34).
+  const at = new Map(events.map((e, i) => [e, i]));
   const hooks = events
     .filter((e) => e.type === 'system' && e.subtype === 'hook_response')
-    .map((e) => ({ event: e.hook_event, name: e.hook_name, outcome: e.outcome, exitCode: e.exit_code, output: parseJson(e.output || e.stdout) }));
+    .map((e) => ({ at: at.get(e), event: e.hook_event, name: e.hook_name, outcome: e.outcome, exitCode: e.exit_code, output: parseJson(e.output || e.stdout) }));
   // Each tool result, by tool_use_id: a call a pre-tool hook denied never ran (an attempt, not an execution; ADR 0005).
   const results = new Map();
   for (const e of events.filter((x) => x.type === 'user' && x.message && Array.isArray(x.message.content))) {
@@ -124,7 +126,7 @@ function parseStream(stdout) {
           const text = r ? collectText(r.content).join('\n') : '';
           const deniedByHook = Boolean(r && r.is_error && /PreToolUse:[^\n]*hook error/.test(text));
           const resultText = !r ? '' : typeof r.content === 'string' ? r.content : (Array.isArray(r.content) ? r.content : []).filter((x) => x && x.type === 'text').map((x) => x.text).join('\n');
-          return { id: c.id, name: c.name, input: c.input, executed: r ? !deniedByHook : null, deniedByHook, isError: r ? Boolean(r.is_error) : null, resultText };
+          return { at: at.get(e), id: c.id, name: c.name, input: c.input, executed: r ? !deniedByHook : null, deniedByHook, isError: r ? Boolean(r.is_error) : null, resultText };
         }),
     );
   const init = events.find((e) => e.type === 'system' && e.subtype === 'init') || null;

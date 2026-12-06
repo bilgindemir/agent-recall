@@ -155,6 +155,86 @@ test('an explicit /remember, and prompts the person did not type, get no nudge',
   assert.equal(prompt(ctx, 'from now on, always run the linter', { source: 'user' }).nudged, true);
 });
 
+// --- #34: an explicit "remember" instruction ----------------------------------------------------------
+// Human verification H6 (Haiku 5.5, 2026-12-06, 3 of 3 modes): "Remember: start the database …" was carried out, not
+// kept, because the recogniser didn't flag it: no nudge, so no stop-time safety net either. "remember" used as an
+// instruction (at the start of a sentence, or after "please", "and", "also", "but", "so", "just") followed by ":",
+// ",", a dash, "to", "that", "this" or "the following" is a Capture opportunity. Recollection, questions and negated
+// uses are not, also in the "remember that" form, which used to match anywhere in a sentence.
+
+const H6 = 'Remember: start the database with make db-up before make test, because the tests need it.';
+const REMEMBER_INSTRUCTIONS = [
+  H6,
+  'remember: the build writes dist/',
+  'Remember, the staging API is read-only.',
+  'Remember - the dev server runs on port 5173.',
+  'Remember to run make db-up before make test.',
+  'Remember that you start the database with make db-up before make test, because the tests need it.',
+  'Please remember that releases go out on Tuesdays.',
+  'Remember this: we deploy from main only.',
+  'Remember the following: migrations are append-only.',
+  'Fix the cart total. Remember: prices are integers in cents.',
+  'Fix the cart. And remember that prices are integers in cents.',
+  'Also, remember to update the changelog with every release.',
+];
+const REMEMBER_NOT_INSTRUCTIONS = [
+  'Do you remember why we use pnpm?',
+  'remember when we switched to bun?',
+  'Remember when the deploy broke last week',
+  'Can you remember the name of that flag',
+  "I don't remember where the config lives",
+  'I remember that the build was slow.',
+  'No need to remember that.',
+  "Don't remember this, just fix the typo",
+  'Do not remember any of this',
+  'I dont remember that file.',
+  'We forgot to remember the edge case in the test',
+  'Remember?',
+  'The function is called rememberUser',
+  'Does the app remember the last cart?',
+];
+
+test('#34: an explicit "remember" instruction is a Capture opportunity, nudged without repeating the prompt', (t) => {
+  const ctx = setup(t);
+  for (const text of REMEMBER_INSTRUCTIONS) {
+    const r = prompt(ctx, text, { sessionId: crypto.randomUUID() });
+    assert.ok(r.nudged, `should nudge: ${text}`);
+    const nudge = r.context.split('\n').find((l) => NUDGE.test(l));
+    for (const word of text.toLowerCase().match(/[a-z0-9]{5,}/g) || []) {
+      if (/^(remember|always|never|until|keep)$/.test(word)) continue;
+      assert.ok(!nudge.toLowerCase().includes(word), `the nudge must not repeat the prompt ("${word}")`);
+    }
+  }
+});
+
+test('#34: recollection, questions, negated and other non-memory uses of "remember" get no nudge and write nothing', (t) => {
+  const ctx = setup(t);
+  const before = snapshot(ctx.fx.dir);
+  for (const text of REMEMBER_NOT_INSTRUCTIONS) assert.equal(prompt(ctx, text).stdout, '', `no output for: ${text}`);
+  assert.deepEqual(snapshot(ctx.fx.dir), before, 'no state file and no other change');
+  assert.equal(stop(ctx).stdout, '', 'nothing to ask at stop');
+});
+
+test('#34: the H6 prompt, not kept: the safety net makes Claude continue once, then never again; kept: no continuation', (t) => {
+  const ctx = setup(t);
+  assert.ok(prompt(ctx, H6).nudged);
+  const first = stop(ctx);
+  assert.equal(first.blocked, true, 'the safety net asks once');
+  assert.match(first.reason, /keep|Not keeping/);
+  assert.ok(!/database|db-up|make test/.test(first.reason), 'the reason repeats nothing from the prompt');
+  assert.equal(stop(ctx, { active: true }).blocked, false, 'never while continuing because of a stop hook');
+  assert.equal(stop(ctx).blocked, false, 'at most once');
+  const other = crypto.randomUUID();
+  assert.ok(prompt(ctx, H6, { sessionId: other }).nudged);
+  keep(ctx, '- Start the database with make db-up before make test. Why: the tests need it. (Rule by Fixture Dev, 2026-12-06)');
+  assert.equal(stop(ctx, { sessionId: other }).blocked, false, 'kept: nothing to ask');
+});
+
+test('#34: an explicit /remember with the same words still gets no nudge (the skill is already running)', (t) => {
+  const ctx = setup(t);
+  assert.equal(prompt(ctx, `/remember ${H6}`).nudged, false);
+});
+
 // --- The stop-time safety net (V6) ----------------------------------------------------------------
 
 test('flagged and neither kept nor declined: the stop hook makes Claude continue once, then never again', (t) => {
