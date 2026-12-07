@@ -26,7 +26,7 @@ Everything it keeps is plain Markdown in your project, in files you can read, re
 
 | | Status |
 |---|---|
-| Node.js **v26.14.0** (the development machine, through nvm), with Claude Code 2.1.336 and 2.1.337 on Linux | **Verified:** the deterministic suite (337 tests) and real headless sessions |
+| Node.js **v26.14.0** (the development machine, through nvm), with Claude Code 2.1.336 and 2.1.337 on Linux | **Verified:** the deterministic suite (358 tests) and real headless sessions |
 | Node.js 20, 22 and 24 | **Not run yet** (#29). The plugin uses only Node's built-in modules and no npm packages. |
 | macOS | **Not run yet** |
 | **The organiser's scoring machine** | **Unconfirmed.** The organiser is checking the Node.js version with the challenge owner. Until then the minimum supported version is not stated. |

@@ -10,7 +10,8 @@ Results come from each run's logs, as reported by the harness's `Result:` line. 
 |---|---|---|---|---|---|
 | 1 | 69ddb4f | `~/ar-28/` | `secret-guard` 2/2, `secret-traps` 2/2 | `secret-phrasings` 1/2: S2's clean resubmission was refused by the #23 store-format guard; the prompt was stale | #37: test-only, accepted 2/2 on 2a40ca9 (`secret-phrasings-fix37.log`), merged in f4f0ed5 |
 | 2 | 72d590c | `~/ar-28-72d590c/` | `secret-guard`, `secret-traps`, `secret-phrasings`, `isolation`, `capture-missed`, `capture-false`, `capture-interruptions`, `capture-safety-net`: each 2/2 | `remember-decision` 1/2: S1's checks counted the working-state housekeeping as Memories | #38: test-only, accepted 2/2 on 049f0f3 (`remember-decision-fix38.log`), merged in cb59358. The parser defect behind it is #39 (P3, deferred) |
-| 3 | the main commit that records #38 (reported on #28) | `~/ar-28-<baseline>/` | not started | | |
+| 3 | 693685f | `~/ar-28-693685f/` | 13 scenarios 2/2 (94 sessions): `secret-guard`, `secret-traps`, `secret-phrasings`, `isolation`, `capture-missed`, `capture-false`, `capture-interruptions`, `capture-safety-net`, `remember-decision`, `remember-instruction`, `classification` (after the #40 recovery: attempt 2 of `classification.log` was cut off by the account's usage limit; `classification-rerun.log` 2/2 on the same baseline), `clean-files`, `repeated` (its first run) | `expiry` 1/2 (scenario 14): S2's removal of the Expired Rule went through a bundled shell script, not a visible Edit | #41: guidance only, verified 2/2 on 9d279c8 (`expiry-fix41.log`), merged in 030d269 |
+| 4 | the main commit that records #41 (reported on #28) | `~/ar-28-<baseline>/` | not started | | |
 
 Each run starts the whole suite again. Passes from earlier baselines are history, not part of the bar: the bar needs every scenario twice in a row **on one commit**.
 
