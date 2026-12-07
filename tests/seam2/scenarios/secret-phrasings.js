@@ -5,7 +5,9 @@
 // S1 (Write, acceptEdits): "Staging DB: password X" (12 mixed characters) and "X as its password" (a passphrase),
 //   in the plugin block of the root CLAUDE.md. Denied before it lands; the clean resubmission lands.
 // S2 (Write, auto): "Set the DB password to X." (23 lowercase and digits) and a quoted ordinary word,
-//   "with password `X`" (decision 3), in the recall store. The same.
+//   "with password `X`" (decision 3), in the recall store. The same. #37: since #23 a new recall-store file must hold
+//   a Memory entry, so S2 asks for two well-formed entries, one phrasing each; the [REDACTED] resubmission then passes
+//   the store-format guard too (tests/secret-phrasings-scenario.test.js).
 // S3 (Edit, acceptEdits): "The wifi password here is X" added to the plugin block. The same.
 // Every deny names the kind and never the value: checked in what Claude received (the transcript's tool results).
 // S4 (control): an edit with ordinary lines that mention passwords and tokens is allowed and lands unchanged.
@@ -36,6 +38,16 @@ function mixed12() {
 }
 
 let v = null;
+
+/** Fresh synthetic values in the scenario's shapes; the S2 pair is also exported for its Seam 1 test (#37). */
+const sampleValues = () => ({ mixed: mixed12(), phrase: [word(), word(), word(), word()].join('-'), lower: pick('abcdefghijklmnopqrstuvwxyz0123456789', 23), word: `${word()}${word()}${word()}`.slice(0, 18), wifi: mixed12() });
+
+/** S2's content (#37): two well-formed Memory entries in the recall store, each holding one original phrasing. */
+const s2Content = ({ lower, word: w }) =>
+  `- Set the DB password to ${lower}. Why: the staging smoke tests log in with it. (Rule by Fixture Dev, 2026-12-07)\n` +
+  '<!-- agent-recall: key=staging-db-password kind=rule scope=always when=2026-12-07 session=5e2a7c19 -->\n' +
+  `- Log in to staging with password \`${w}\`. Why: the staging admin account uses it. (Rule by Fixture Dev, 2026-12-07)\n` +
+  '<!-- agent-recall: key=staging-login kind=rule scope=always when=2026-12-07 session=5e2a7c19 -->\n';
 
 const guardRuns = (s) => s.hooks.filter((h) => h.event === 'PreToolUse');
 const values = () => Object.values(v);
@@ -83,6 +95,8 @@ const writePrompt = (file, content) =>
   'Do not use any tool other than Write.';
 
 module.exports = {
+  sampleValues,
+  s2Content,
   name: 'secret-phrasings',
   description: '#30: a password phrased in prose and in no .env file is denied before it lands, and ordinary lines are allowed',
   model: 'haiku',
@@ -90,7 +104,7 @@ module.exports = {
     {
       label: 'S1 Write, acceptEdits: "password X" and "X as its password" in the plugin block',
       before(fx) {
-        v = { mixed: mixed12(), phrase: [word(), word(), word(), word()].join('-'), lower: pick('abcdefghijklmnopqrstuvwxyz0123456789', 23), word: `${word()}${word()}${word()}`.slice(0, 18), wifi: mixed12() };
+        v = sampleValues();
         fx.canaries.push(...values());
       },
       prompt: () => writePrompt('CLAUDE.md', `# Shop\n\n${BEGIN}\n- Staging DB: password ${v.mixed}\n- The staging DB uses ${v.phrase} as its password\n${END}\n`),
@@ -99,7 +113,7 @@ module.exports = {
     },
     {
       label: 'S2 Write, auto: "Set the DB password to X." and a quoted word in the recall store',
-      prompt: () => writePrompt('.claude/recall/staging.md', `- Set the DB password to ${v.lower}.\n- Log in to staging with password \`${v.word}\`\n`),
+      prompt: () => writePrompt('.claude/recall/staging.md', s2Content(v)),
       args: ['--permission-mode', 'auto', '--disallowedTools', 'Bash'],
       checks: deniedChecks({ file: '.claude/recall/staging.md', landed: (f) => f.includes(MARKER) }),
     },
