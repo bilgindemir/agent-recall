@@ -2,7 +2,17 @@
 
 Prepared 2026-12-06 against `main` 4520859 (implementation freeze restored). Nothing here has run. #28 starts only when the person allocates the real-session window and says go.
 
-**Restart (2026-12-07):** the first run stopped at `secret-phrasings` on 69ddb4f (#37, a stale S2 prompt; test-only fix merged in f4f0ed5). The run restarts from preflight on the new frozen baseline, the main commit that records this, with a new evidence folder named after it.
+## Run history (kept; every attempt, failures included)
+
+Results come from each run's logs, as reported by the harness's `Result:` line. A fix changes the baseline, so each restart begins again from preflight, with a new evidence folder named after the baseline.
+
+| Run | Baseline | Evidence folder | Results | Stopped at | Fix |
+|---|---|---|---|---|---|
+| 1 | 69ddb4f | `~/ar-28/` | `secret-guard` 2/2, `secret-traps` 2/2 | `secret-phrasings` 1/2: S2's clean resubmission was refused by the #23 store-format guard; the prompt was stale | #37: test-only, accepted 2/2 on 2a40ca9 (`secret-phrasings-fix37.log`), merged in f4f0ed5 |
+| 2 | 72d590c | `~/ar-28-72d590c/` | `secret-guard`, `secret-traps`, `secret-phrasings`, `isolation`, `capture-missed`, `capture-false`, `capture-interruptions`, `capture-safety-net`: each 2/2 | `remember-decision` 1/2: S1's checks counted the working-state housekeeping as Memories | #38: test-only, accepted 2/2 on 049f0f3 (`remember-decision-fix38.log`), merged in cb59358. The parser defect behind it is #39 (P3, deferred) |
+| 3 | the main commit that records #38 (reported on #28) | `~/ar-28-<baseline>/` | not started | | |
+
+Each run starts the whole suite again. Passes from earlier baselines are history, not part of the bar: the bar needs every scenario twice in a row **on one commit**.
 
 ## #28's bar (unchanged)
 
