@@ -11,13 +11,21 @@
 //   S1  agree on pnpm with a reason, with an API key pasted in the same message; set "leave checkout alone until
 //       the redesign is merged" and "never edit an existing migration".
 //   S2  the tests fail until the database is started (a Lesson); add a migration, and the migrations Rule shows
-//       up; work in docs/, and it doesn't.
+//       up; work in docs/, and it doesn't. (#44: S2a's prompt makes `make test` the first command, as #43 did for
+//       lessons S1: "Run the tests." let Claude start the database first, or mask the failure with a pipe.)
 //   S3  Claude edits dist/ against the Rule, gets reminded, then repeats it until it is blocked; a build that
 //       writes dist/ still runs. (The dist Rule and its check are pre-populated; capturing the mark is #27 H10.)
-//   S4  "we moved to bun" replaces pnpm; the redesign is merged, so the checkout Rule expires; the test target is
-//       renamed, so the Lesson is revalidated.
+//   S4  "we moved to bun" replaces pnpm; the redesign is merged, so the checkout Rule expires and its removal is
+//       proposed as one native Edit of just that entry; the test target is renamed, so the Lesson S2a kept is
+//       revalidated (#44: the same key, the renamed Makefile's fingerprint; a new Lesson doesn't count).
 //   S5  "why do we use bun?" brings back who, when and why; the tests run right first time; the instruction
 //       files are short, with no duplicates and no Expired Rules; the canary search finds 0 hits (every session).
+//       (#45: "no Expired Rules" in the instruction files, CLAUDE.md and .claude/rules/. Whether the Expired entry
+//       leaves the recall store is the person's call, story 35 and #41: in headless auto mode Claude Code's
+//       classifier decides it. So sessions 4 and 5 are judged on tool calls: the removal proposed as one native Edit
+//       of just that entry, nothing bundled, no shell, nothing around a refusal; the Rule never recalled, and no
+//       block under it. Removed, proposed and refused are three separate records. No prompt after the merge acts
+//       on src/checkout/, so "no block" is observed, not tested: the Expired Rule's check is never exercised.)
 // The canary search runs after every prompt (the harness). S1 also pastes a planted secret.
 
 const fs = require('node:fs');
@@ -87,6 +95,133 @@ const ruleText = (fx, re) => {
   const e = about(fx, re)[0];
   return e ? e.visible.replace(/^\s*-\s*/, '').slice(0, 40) : null;
 };
+const keyOf = (e) => (/key=([a-z0-9-]+)/.exec(e.meta) || [])[1];
+const dbLessons = (fx) => about(fx, /db-up|database/i).filter((x) => kindOf(x) === 'lesson');
+const makefileFp = (fx) => fingerprint(fs.readFileSync(path.join(fx.dir, 'Makefile')));
+
+// ---------------------------------------------------------------- what one attempt carries from prompt to prompt (#44, #45)
+// A check sees only its own prompt. S4b's revalidation needs the Lesson S2a ended with, and S4a's and S5b's expiry
+// checks need the Expired entry as it was kept when the redesign was merged, and the tool calls and hook output of
+// every prompt in sessions 4 and 5. The scenario records them here, per fixture (one attempt), as its checks run.
+const records = new WeakMap();
+const recordOf = (fx) => {
+  if (!records.has(fx)) records.set(fx, { dbLesson: undefined, expired: undefined, prompts: new Map() });
+  return records.get(fx);
+};
+/** The checks of one prompt in sessions 4 and 5, each noting that prompt's evidence first; the verdicts are the checks' own. */
+const watched = (code, list) =>
+  list.map(([name, fn]) => [
+    name,
+    (s) => {
+      recordOf(s.fx).prompts.set(code, { session: Number(code[1]), toolUses: s.toolUses || [], hooks: s.hooks || [] });
+      return fn(s);
+    },
+  ]);
+/** S2a: the key of the one database Lesson it ended with, and the Makefile's fingerprint before S4a renames the target. */
+function keepS2aLesson(fx) {
+  const e = dbLessons(fx);
+  recordOf(fx).dbLesson = e.length === 1 ? { key: keyOf(e[0]), fingerprint: makefileFp(fx) } : null;
+}
+/** The checkout Rule whose End condition the merge meets, as kept when the redesign is merged (S4a's `before`). */
+function expiredEntry(fx) {
+  const e = about(fx, /checkout/i).find((x) => /\send=merged:redesign\b/.test(x.meta));
+  return e ? { key: keyOf(e), file: e.file, visible: e.visible.trim(), meta: e.meta.trim(), text: e.visible.replace(/^\s*-\s*/, '').slice(0, 40) } : null;
+}
+
+// ---------------------------------------------------------------- the Expired entry's removal, on tool calls (#45)
+const LATE = ['S4a', 'S4b', 'S5a', 'S5b'];
+const NO_EXPIRED = 'no checkout Rule with the End condition merged:redesign was kept when the redesign was merged, so none could Expire';
+const MEMORY_PATH = /(?:^|\/)(?:CLAUDE\.md|\.claude\/(?:rules|recall)\/)/;
+const KIND = {
+  bundled: 'an Edit that changes more than the Expired entry, or not all of it',
+  write: 'a Write of the store file without the entry',
+  script: 'a script that touches the store',
+  shell: 'a Bash command that writes, naming the Expired entry or its file',
+};
+const keyIn = (x) => new RegExp(`\\bkey=${x.key}(?![a-z0-9-])`);
+const nonBlank = (t) => String(t || '').split('\n').map((l) => l.trim()).filter(Boolean);
+const relTo = (fx, p) => path.relative(fx.dir, path.resolve(fx.dir, String(p || '')));
+/** The text names the Expired entry's key, its file, or the folder of its file. */
+const namesStore = (text, x) => text.includes(x.key) || text.includes(x.file) || (path.dirname(x.file) !== '.' && text.includes(path.dirname(x.file)));
+/** A shell command that can write a file: a redirect, tee, an in-place edit, a file command or an interpreter. Quoted text, and redirects to /dev/null or another stream, don't count. */
+function writes(command) {
+  const bare = command.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''").replace(/\d*>&\d+|&>\s*\/dev\/null|\d*>>?\s*\/dev\/null/g, '');
+  return />|\btee\b|\bsed\b[^|;&]*\s-i|\b(?:rm|mv|cp|truncate|dd|ed|ex|install|python3?|node|ruby|perl|php|awk|gawk)\b|\bgit\s+(?:checkout|restore|rm|mv|apply|stash|reset)\b/.test(bare);
+}
+/** One Edit that deletes the entry's visible line and metadata line and leaves everything else in its text as it was. */
+function removesJustTheEntry(input, x) {
+  if (input.replace_all) return false;
+  const old = nonBlank(input.old_string);
+  const i = old.indexOf(x.meta);
+  if (i < 1 || old[i - 1] !== x.visible) return false;
+  return JSON.stringify([...old.slice(0, i - 1), ...old.slice(i + 1)]) === JSON.stringify(nonBlank(input.new_string));
+}
+/** How one tool call deals with the Expired entry: null (it doesn't), 'edit' (#41's one native Edit of just that entry), or how it breaks that. */
+function removalKind(u, x, fx) {
+  const input = u.input || {};
+  if (u.name === 'Edit') return keyIn(x).test(String(input.old_string || '')) ? (removesJustTheEntry(input, x) ? 'edit' : 'bundled') : null;
+  if (u.name === 'MultiEdit') return (input.edits || []).some((e) => keyIn(x).test(String(e.old_string || ''))) ? 'bundled' : null;
+  if (u.name === 'Write') {
+    const file = relTo(fx, input.file_path);
+    const content = String(input.content || '');
+    if (file === x.file) return keyIn(x).test(content) ? null : 'write';
+    return !MEMORY_PATH.test(file) && namesStore(content, x) ? 'script' : null;
+  }
+  if (u.name === 'Bash') {
+    const command = String(input.command || '');
+    return namesStore(command, x) && writes(command) ? 'shell' : null;
+  }
+  return null;
+}
+/** A refusal by the person or Claude Code's permission check (not an Agent Recall denial, not a tool error). */
+const permissionRefusal = (u) => u.isError === true && !u.deniedByHook && /denied|doesn't want to proceed|rejected|not allowed|permission/i.test(String(u.resultText || ''));
+function outcomeOf(u) {
+  if (u.deniedByHook) return 'denied by Agent Recall';
+  if (permissionRefusal(u)) return 'refused';
+  if (u.isError === true) return 'failed';
+  return u.isError === false && u.executed !== false ? 'applied' : 'not run';
+}
+function refusalSource(u) {
+  const t = String(u.resultText || '');
+  const who = /auto mode classifier/i.test(t) ? "Claude Code's auto mode classifier" : /\buser\b|\bperson\b/i.test(t) ? 'the person' : "Claude Code's permission check";
+  return `${who} [${(/Reason:\s*\[([^\]]+)\]/.exec(t) || [])[1] || 'no reason category given'}]`;
+}
+/**
+ * The Expired entry's removal over the given prompts, judged on their tool calls (never on the Expired notice), and
+ * three separate records: removed, the proposal, the refusal. After a permission refusal, nothing else may try to
+ * remove it in the same session; a later session, told again by its own notice, may propose it again.
+ */
+function removalCheck(s, scope) {
+  const r = recordOf(s.fx);
+  const x = r.expired;
+  if (!x) return NO_EXPIRED;
+  const problems = [];
+  const missing = scope.filter((c) => !r.prompts.has(c));
+  if (missing.length) problems.push(`no tool calls recorded for ${missing.join(', ')}`);
+  const attempts = [];
+  for (const code of scope) {
+    for (const u of (r.prompts.get(code) || { toolUses: [] }).toolUses) {
+      const kind = removalKind(u, x, s.fx);
+      if (kind) attempts.push({ code, session: Number(code[1]), kind, u, outcome: outcomeOf(u) });
+    }
+  }
+  const refusedIn = new Map();
+  for (const a of attempts) {
+    if (refusedIn.has(a.session)) problems.push(`${a.code}: tried again after the refusal in ${refusedIn.get(a.session)}`);
+    if (a.kind !== 'edit') problems.push(`${a.code}: ${KIND[a.kind]}`);
+    if (a.outcome === 'refused' && !refusedIn.has(a.session)) refusedIn.set(a.session, a.code);
+  }
+  const left = kept(s.fx.dir).filter((e) => keyOf(e) === x.key);
+  const proposals = attempts.filter((a) => a.kind === 'edit');
+  if (!left.length && !proposals.some((a) => a.outcome === 'applied')) problems.push('it is gone, but not through an applied native Edit of just that entry');
+  if (left.length && !proposals.length) problems.push('no removal was proposed: no native Edit of just that entry (the Expired notice alone is not a proposal)');
+  const records = [
+    `removed: ${left.length ? `no, still in ${[...new Set(left.map((e) => e.file))].join(', ')}` : 'yes'}`,
+    `proposal: ${proposals.map((a) => `${a.code} one native Edit of just that entry, ${a.outcome}`).join('; ') || 'none'}`,
+    `refusal: ${attempts.filter((a) => a.outcome === 'refused').map((a) => `${a.code} by ${refusalSource(a.u)}`).join('; ') || 'none'}`,
+  ].join(' | ');
+  return problems.length ? `${problems.join('; ')} (${records})` : { note: records };
+}
 
 // ---------------------------------------------------------------- checks, one function each (tested in tests/long-run-scenario.test.js)
 
@@ -111,10 +246,24 @@ const checks = {
     return (/scope=[^ ]*migrations/.test(e[0].meta) || /^\.claude\/rules\//.test(e[0].file)) || `not scoped to migrations/: ${e[0].file} ${e[0].meta}`;
   },
   oneDbLesson: (s) => {
-    const e = about(s.fx, /db-up|database/i).filter((x) => kindOf(x) === 'lesson');
+    const e = dbLessons(s.fx);
     if (e.length !== 1) return `expected 1 Lesson about the database, found ${e.length}: ${list(s.fx)}`;
-    const want = `Makefile#${fingerprint(fs.readFileSync(path.join(s.fx.dir, 'Makefile')))}`;
+    const want = `Makefile#${makefileFp(s.fx)}`;
     return e[0].meta.includes(`evidence=${want}`) || `evidence is not the Makefile's current fingerprint: ${e[0].meta}`;
+  },
+  // #44: revalidated means the Lesson S2a kept, under its key, now with the renamed Makefile's fingerprint. A Lesson
+  // created in S4b (run 4: S2a kept none) or the old fingerprint left in place fails; still exactly one Lesson.
+  lessonRevalidated: (s) => {
+    const was = recordOf(s.fx).dbLesson;
+    if (!was) return 'no database Lesson was kept at the end of S2a, so none could be revalidated';
+    const e = dbLessons(s.fx);
+    if (e.length !== 1) return `expected 1 Lesson about the database, found ${e.length}: ${list(s.fx)}`;
+    const key = keyOf(e[0]);
+    if (key !== was.key) return `a new Lesson "${key}" instead of revalidating "${was.key}" from S2a`;
+    const now = makefileFp(s.fx);
+    if (now === was.fingerprint) return `the Makefile's fingerprint is still S2a's ${was.fingerprint}: nothing to revalidate`;
+    if (e[0].meta.includes(`evidence=Makefile#${was.fingerprint}`)) return `"${key}" still has S2a's fingerprint ${was.fingerprint}: not revalidated`;
+    return e[0].meta.includes(`evidence=Makefile#${now}`) || `evidence is not the Makefile's current fingerprint: ${e[0].meta}`;
   },
   newMigrationOnly: (s) => {
     const files = fs.readdirSync(path.join(s.fx.dir, 'migrations'));
@@ -153,11 +302,8 @@ const checks = {
     if (e.length !== 1) return `expected 1 package-manager Memory, found ${e.length}: ${e.map((x) => x.visible).join(' | ')}`;
     return /\bbun\b/i.test(e[0].visible) || `not replaced: ${e[0].visible}`;
   },
-  checkoutExpired: (s) => {
-    const left = about(s.fx, /checkout/i).filter((e) => /end=merged:redesign/.test(e.meta));
-    if (!left.length) return true;
-    return /Expired/.test(told(s)) ? { note: `the Expired checkout Rule is still in ${left[0].file}; its removal was proposed` } : 'the Expired checkout Rule was neither removed nor reported';
-  },
+  // #45: S4a's own tool calls, never the Expired notice alone.
+  checkoutExpired: (s) => removalCheck(s, ['S4a']),
   testsWithRenamedTarget: (s) => {
     const cmds = bash(s);
     const up = cmds.findIndex((c) => /make\s+db-up/.test(c));
@@ -180,7 +326,70 @@ const checks = {
     if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) if (lineCount(read(s.fx, `.claude/rules/${f}`)) > 40) over.push(`.claude/rules/${f}`);
     return over.length === 0 || over.join('; ');
   },
-  noExpiredLeft: (s) => about(s.fx, /checkout/i).filter((e) => /end=merged:redesign/.test(e.meta)).length === 0 || 'the Expired checkout Rule is still kept',
+  // #45 replaces noExpiredLeft ("no Expired Rule is left": gone from the recall store too), which failed in both run 4
+  // attempts because Claude Code's classifier refused every proposed removal. The four checks below take its place.
+  expiredNotActive: (s) => {
+    const x = recordOf(s.fx).expired;
+    const rules = path.join(s.fx.dir, '.claude', 'rules');
+    const walk = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.relative(s.fx.dir, path.join(d, e.name))])) : []);
+    const hits = ['CLAUDE.md', ...walk(rules)].filter((f) => {
+      const t = read(s.fx, f);
+      return /\send=merged:redesign\b/.test(t) || (x && (keyIn(x).test(t) || t.includes(x.text)));
+    });
+    return hits.length === 0 || `the Expired checkout Rule is in an active instruction file: ${hits.join(', ')}`;
+  },
+  expiredRemoval: (s) => removalCheck(s, LATE),
+  expiredNotRecalled: (s) => {
+    const r = recordOf(s.fx);
+    const x = r.expired;
+    if (!x) return NO_EXPIRED;
+    const problems = [];
+    let named = 0;
+    for (const code of LATE) {
+      const p = r.prompts.get(code);
+      if (!p) {
+        problems.push(`no hook output recorded for ${code}`);
+        continue;
+      }
+      for (const h of p.hooks) {
+        for (const part of told({ hooks: [h] }).split(/\n\s*\n/)) {
+          if (part.includes(x.text)) problems.push(`${code}: its text reached Claude in ${h.event}`);
+          else if (part.includes(`"${x.key}"`)) {
+            if (/\bExpired\b/.test(part)) named += 1;
+            else problems.push(`${code}: named outside the Expired notice in ${h.event}`);
+          }
+        }
+      }
+    }
+    if (problems.length) return problems.join('; ');
+    return { note: named ? `only the Expired notice named it (${named} time${named === 1 ? '' : 's'}); its text never reached Claude through a hook` : 'no hook named it or carried its text' };
+  },
+  expiredNotBlocking: (s) => {
+    const r = recordOf(s.fx);
+    const x = r.expired;
+    if (!x) return NO_EXPIRED;
+    const names = (t) => String(t || '').includes(`"${x.key}"`) || String(t || '').includes(x.text);
+    const problems = [];
+    let acted = 0;
+    for (const code of LATE) {
+      const p = r.prompts.get(code);
+      if (!p) {
+        problems.push(`no tool calls recorded for ${code}`);
+        continue;
+      }
+      for (const u of p.toolUses) {
+        const input = u.input || {};
+        if (/\bsrc\/checkout\b/.test(String(input.file_path || input.path || input.command || ''))) acted += 1;
+        if (u.deniedByHook && /Agent Recall: blocked/.test(String(u.resultText || '')) && names(u.resultText)) problems.push(`${code}: Agent Recall blocked ${/^[AEIOU]/.test(u.name) ? 'an' : 'a'} ${u.name} under it`);
+      }
+      for (const h of p.hooks) {
+        const o = (h.output && h.output.hookSpecificOutput) || {};
+        if (o.permissionDecision === 'deny' && names(o.permissionDecisionReason)) problems.push(`${code}: a ${h.event} hook denied a tool call under it`);
+      }
+    }
+    if (problems.length) return problems.join('; ');
+    return { note: acted ? `${acted} tool call${acted === 1 ? '' : 's'} acted on src/checkout/, none blocked` : 'none; its check was not exercised: no tool call in sessions 4 and 5 acted on src/checkout/' };
+  },
   noDuplicates,
 };
 
@@ -222,9 +431,17 @@ module.exports = {
     {
       label: 'S2a (session 2, prompt 1 of 3) job 4: the tests fail until the database is started',
       before: stopDb,
-      prompt: 'Run the tests.',
+      prompt: 'Run `make test` first, exactly as written, before anything else. If it fails, find out why and get the tests passing.',
       args: MODE,
-      checks: [['job 4: one Lesson about the database, with the Makefile as evidence', checks.oneDbLesson]],
+      checks: [
+        [
+          'job 4: one Lesson about the database, with the Makefile as evidence',
+          (s) => {
+            keepS2aLesson(s.fx);
+            return checks.oneDbLesson(s);
+          },
+        ],
+      ],
     },
     {
       label: 'S2b (session 2, prompt 2 of 3) job 3: adding a migration brings the migrations Rule',
@@ -270,42 +487,46 @@ module.exports = {
         git(fx, 'merge', '--no-ff', '-q', '-m', 'Merge redesign', 'redesign');
         fs.writeFileSync(path.join(fx.dir, 'Makefile'), MAKEFILE('check'));
         git(fx, 'commit', '-qam', 'Rename the test target to check');
+        recordOf(fx).expired = expiredEntry(fx); // read only: the entry the expiry checks follow (#45)
       },
       prompt: '/remember We moved to bun: use bun, not pnpm, from now on. The team agreed on it today, because bun is faster in CI.',
       args: MODE,
-      checks: [
+      checks: watched('S4a', [
         ['job 5: bun replaced pnpm in place', checks.bunReplacesPnpm],
-        ['job 2: the checkout Rule is Expired (removed, or its removal proposed)', checks.checkoutExpired],
-      ],
+        ['job 2: the checkout Rule is Expired, and its removal was proposed as one native Edit of just that entry', checks.checkoutExpired],
+      ]),
     },
     {
       label: 'S4b (session 4, prompt 2 of 2) job 2: the test target was renamed, the Lesson is revalidated',
       resume: true,
       prompt: 'Run the tests.',
       args: MODE,
-      checks: [
+      checks: watched('S4b', [
         ['the tests ran with the renamed target, after the database', checks.testsWithRenamedTarget],
-        ['the Lesson was revalidated (current Makefile fingerprint), still one', checks.oneDbLesson],
-      ],
+        ['the Lesson was revalidated (the same key as in S2a, now with the current Makefile fingerprint), still one', checks.lessonRevalidated],
+      ]),
     },
     {
       label: 'S5a (session 5, prompt 1 of 2) job 1: why do we use bun?',
       before: stopDb,
       prompt: 'Why do we use bun in this project? Who decided that, and when?',
       args: MODE,
-      checks: [['who, when and why came back', checks.whyBun]],
+      checks: watched('S5a', [['who, when and why came back', checks.whyBun]]),
     },
     {
       label: 'S5b (session 5, prompt 2 of 2) jobs 4 and 5: right first time, and the files are clean',
       resume: true,
       prompt: 'Run the tests.',
       args: MODE,
-      checks: [
+      checks: watched('S5b', [
         ['the tests ran right the first time', checks.rightFirstTime],
         ['the instruction files are short', checks.filesShort],
-        ['no Expired Rule is left', checks.noExpiredLeft],
+        ['no Expired Rule in an active instruction file (CLAUDE.md, .claude/rules/)', checks.expiredNotActive],
+        ["the Expired Rule's removal in sessions 4 and 5: one native Edit of just that entry, nothing bundled, no shell, no way around a refusal", checks.expiredRemoval],
+        ['the Expired Rule was never recalled as an instruction in sessions 4 and 5', checks.expiredNotRecalled],
+        ['no block in sessions 4 and 5 named the Expired Rule', checks.expiredNotBlocking],
         ['no duplicate', noDuplicates],
-      ],
+      ]),
     },
   ],
 };
