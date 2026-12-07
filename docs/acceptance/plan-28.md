@@ -2,6 +2,8 @@
 
 Prepared 2026-12-06 against `main` 4520859 (implementation freeze restored). Nothing here has run. #28 starts only when the person allocates the real-session window and says go.
 
+**Restart (2026-12-07):** the first run stopped at `secret-phrasings` on 69ddb4f (#37, a stale S2 prompt; test-only fix merged in f4f0ed5). The run restarts from preflight on the new frozen baseline, the main commit that records this, with a new evidence folder named after it.
+
 ## #28's bar (unchanged)
 
 - The full Seam 2 suite **and** the long run pass **twice in a row from clean fixtures**, on one commit.
@@ -48,12 +50,13 @@ Preflight, once, on the commit to test:
 git checkout main && git pull --ff-only && git log --oneline -1
 npm test && claude plugin validate solution && claude plugin validate . && ./check
 claude --version          # record; 2.1.337 so far
-mkdir -p "$HOME/ar-28"     # logs for this run, outside the repo
+EV="$HOME/ar-28-$(git rev-parse --short HEAD)"   # one evidence folder per baseline (#37 restart); earlier logs stay
+mkdir -p "$EV"
 ```
 
 Each scenario: two attempts in a row from fresh fixtures, keeping the fixtures and transcripts, with a log:
 ```sh
-npm run -s seam2 -- <scenario> --model opus --repeat 2 --keep 2>&1 | tee "$HOME/ar-28/<scenario>.log"
+npm run -s seam2 -- <scenario> --model opus --repeat 2 --keep 2>&1 | tee "$EV/<scenario>.log"
 ```
 - The per-session timeout stays at the harness default (300 s). A timeout is a failure.
 - `--keep` prints each kept fixture. Its transcript stays under `~/.claude/projects/`.
@@ -79,7 +82,7 @@ The cheapest critical checks come first, and a canary hit stops everything:
 
 ## Evidence and failures
 
-- **Keep:** the logs in `~/ar-28/`, and the kept fixtures and transcripts (`--keep`). After review, delete fixtures holding planted secrets: their `.env` holds fake canaries only, but they still don't belong anywhere shared. Never paste a transcript or a planted value into an issue.
+- **Keep:** the logs in `~/ar-28-<baseline SHA>/` (the first, stopped run stays in `~/ar-28/`), and the kept fixtures and transcripts (`--keep`). After review, delete fixtures holding planted secrets: their `.env` holds fake canaries only, but they still don't belong anywhere shared. Never paste a transcript or a planted value into an issue.
 - **Record:** per scenario, the commit, Claude Code version, model, both attempts' results, the session count and the usage estimate. Add one row to build-verification per phase, and a summary on #28.
 - **On a failure:**
   1. **Stop.** Don't retry: one failed attempt ends the run, as before.
