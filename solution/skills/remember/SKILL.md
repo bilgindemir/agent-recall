@@ -9,6 +9,8 @@ allowed-tools: Bash(git config --default unknown user.name), Bash(date -u +%Y-%m
 
 Keep what the person asked for as one **Memory**: a short, visible entry the next session reads. You make the change as a normal, visible edit. The plugin's guard checks it before it lands.
 
+**Make every Memory change with the Edit or Write tool**, never through Bash, a script or a redirect. Make each logical change its own edit, never together with other changes, so the person can review or decline it: adding, replacing, consolidating or retiring a Memory is one edit, and a move is two edits (remove it from the old place, then add it in the new one). If the person or Claude Code's permission check refuses or declines an edit, don't retry it another way, through another tool or command: leave it and tell the person what was not changed.
+
 Facts for the entry, read when this skill loaded:
 - who (a hint, not proof), from `git config user.name`: !`git config --default unknown user.name`
 - today: !`date -u +%Y-%m-%d`
@@ -50,7 +52,7 @@ Never keep a Secret, even when asked. If the point of the Memory *is* a Secret (
    - **A correction of a project fact** ("no, the dev server is on 5173"): one Lesson, `kind=lesson`, in `.claude/recall/lessons.md`. Never a Decision or Rule, and not in `CLAUDE.md`.
    - **A command the repo defines** (a Makefile target, a `package.json` script) or a file in the repo: the reason can change, so it goes in `.claude/recall/` with `evidence=` for the file that defines it.
    - **A Rule about one folder:** that folder's Scope, never the whole project.
-7. **Show the person** what you kept and where, in one or two lines. If an edit is denied, follow the reason you're given and resubmit. Right after you keep a Memory, the plugin checks its place and kind; if it answers with a placement check, fix the entry as it says (it gives the exact `evidence=`), as a visible edit.
+7. **Show the person** what you kept and where, in one or two lines. If Agent Recall denies an edit, follow its reason and resubmit with the Edit or Write tool. If the person or Claude Code's permission check refuses it, don't retry it another way: tell the person. Right after you keep a Memory, the plugin checks its place and kind; if it answers with a placement check, fix the entry as it says (it gives the exact `evidence=`), as a visible edit.
 
 Keep each entry to one line plus its metadata. When something kept is wrong or no longer true, update or remove that entry, as a visible edit.
 
@@ -83,7 +85,7 @@ A Rule whose forbidden action can be recognised exactly can **block**: Agent Rec
 
 ## When a Rule has Expired
 
-When Agent Recall says a Rule has **Expired** (its End condition is met), it no longer applies: don't follow it. Propose removing it: a visible edit that deletes that entry from its file, which the person can decline. Tell the person what you removed.
+When Agent Recall says a Rule has **Expired** (its End condition is met), it no longer applies: don't follow it. Propose removing it on its own, with the Edit tool: one Edit that deletes just that entry from its file, which the person can decline, and tell the person what you removed. Never remove it through Bash, a script or a redirect, and never together with other changes, even ones for the same task. If the person or Claude Code's permission check refuses the edit, don't retry it another way: leave the entry and say so.
 
 ## Revalidate a Stale Memory
 

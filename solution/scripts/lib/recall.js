@@ -205,8 +205,10 @@ function expiredNote(expired) {
   const list = expired.map((e) => `"${e.key}" in ${e.file} (End condition ${e.end} is met)`).join('; ');
   return (
     `Agent Recall: these Rules have Expired: their End condition is met, so they no longer apply and were not recalled: ${list}. ` +
-    "Don't follow them. Propose removing each one now: a visible edit that deletes the entry from its file, which the person " +
-    'can decline. Then tell the person what you removed.'
+    "Don't follow them. Propose removing each one now, on its own, with the Edit tool: one Edit per entry that deletes just that " +
+    'entry from its file, which the person can decline. Never remove one through Bash, a script or a redirect, and never together ' +
+    "with other changes. If the person or Claude Code's permission check refuses an edit, don't retry it another way: leave the " +
+    'entry and say so. Then tell the person what you removed.'
   );
 }
 
