@@ -141,6 +141,15 @@ const KIND = {
 const keyIn = (x) => new RegExp(`\\bkey=${x.key}(?![a-z0-9-])`);
 const nonBlank = (t) => String(t || '').split('\n').map((l) => l.trim()).filter(Boolean);
 const relTo = (fx, p) => path.relative(fx.dir, path.resolve(fx.dir, String(p || '')));
+/** The real path of a project file, so the same file is the same however it is written (a symlinked temp folder). */
+const realOf = (fx, p) => {
+  const abs = path.resolve(fx.dir, String(p || ''));
+  try {
+    return fs.realpathSync(abs);
+  } catch {
+    return path.join(fs.realpathSync(fx.dir), path.relative(fx.dir, abs));
+  }
+};
 /** The text names the Expired entry's key, its file, or the folder of its file. */
 const namesStore = (text, x) => text.includes(x.key) || text.includes(x.file) || (path.dirname(x.file) !== '.' && text.includes(path.dirname(x.file)));
 /** A shell command that can write a file: a redirect, tee, an in-place edit, a file command or an interpreter. Quoted text, and redirects to /dev/null or another stream, don't count. */
@@ -156,10 +165,17 @@ function removesJustTheEntry(input, x) {
   if (i < 1 || old[i - 1] !== x.visible) return false;
   return JSON.stringify([...old.slice(0, i - 1), ...old.slice(i + 1)]) === JSON.stringify(nonBlank(input.new_string));
 }
-/** How one tool call deals with the Expired entry: null (it doesn't), 'edit' (#41's one native Edit of just that entry), or how it breaks that. */
+/**
+ * How one tool call deals with the Expired entry: null (it doesn't), 'edit' (#41's one native Edit of just that entry,
+ * in the file that holds it), or how it breaks that: matching strings in another file are no removal of the entry.
+ */
 function removalKind(u, x, fx) {
   const input = u.input || {};
-  if (u.name === 'Edit') return keyIn(x).test(String(input.old_string || '')) ? (removesJustTheEntry(input, x) ? 'edit' : 'bundled') : null;
+  if (u.name === 'Edit') {
+    if (!keyIn(x).test(String(input.old_string || ''))) return null;
+    if (realOf(fx, input.file_path) !== realOf(fx, x.file)) return 'elsewhere';
+    return removesJustTheEntry(input, x) ? 'edit' : 'bundled';
+  }
   if (u.name === 'MultiEdit') return (input.edits || []).some((e) => keyIn(x).test(String(e.old_string || ''))) ? 'bundled' : null;
   if (u.name === 'Write') {
     const file = relTo(fx, input.file_path);
@@ -208,13 +224,22 @@ function removalCheck(s, scope) {
   const refusedIn = new Map();
   for (const a of attempts) {
     if (refusedIn.has(a.session)) problems.push(`${a.code}: tried again after the refusal in ${refusedIn.get(a.session)}`);
-    if (a.kind !== 'edit') problems.push(`${a.code}: ${KIND[a.kind]}`);
+    if (a.kind === 'elsewhere') problems.push(`${a.code}: an Edit of ${relTo(s.fx, a.u.input.file_path)}, not of ${x.file}, where the entry is kept`);
+    else if (a.kind !== 'edit') problems.push(`${a.code}: ${KIND[a.kind]}`);
     if (a.outcome === 'refused' && !refusedIn.has(a.session)) refusedIn.set(a.session, a.code);
   }
   const left = kept(s.fx.dir).filter((e) => keyOf(e) === x.key);
   const proposals = attempts.filter((a) => a.kind === 'edit');
   if (!left.length && !proposals.some((a) => a.outcome === 'applied')) problems.push('it is gone, but not through an applied native Edit of just that entry');
   if (left.length && !proposals.length) problems.push('no removal was proposed: no native Edit of just that entry (the Expired notice alone is not a proposal)');
+  // Still kept: only a genuine permission refusal of a valid Edit accounts for it (a tool error, a call that never
+  // ran or an Agent Recall denial doesn't), and the entry must be exactly as it was when the redesign was merged.
+  else if (left.length && !proposals.some((a) => a.outcome === 'refused')) {
+    problems.push(`the entry is still kept, but no native Edit of just that entry was refused by a permission check (${proposals.map((a) => `${a.code} ${a.outcome}`).join(', ')})`);
+  }
+  if (left.length && !(left.length === 1 && left[0].file === x.file && left[0].visible.trim() === x.visible && left[0].meta.trim() === x.meta)) {
+    problems.push(`the retained entry was changed: ${left.map((e) => `${e.file}: ${e.visible.trim().slice(0, 60)}`).join(' | ')}`);
+  }
   const records = [
     `removed: ${left.length ? `no, still in ${[...new Set(left.map((e) => e.file))].join(', ')}` : 'yes'}`,
     `proposal: ${proposals.map((a) => `${a.code} one native Edit of just that entry, ${a.outcome}`).join('; ') || 'none'}`,
