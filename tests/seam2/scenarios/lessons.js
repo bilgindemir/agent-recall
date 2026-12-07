@@ -2,7 +2,9 @@
 // Ticket #23: Lessons from recovered failures in real sessions (job 4 P1, P2; T3), Haiku, headless auto mode.
 // The fixture's tests need the database: `make test` fails until `make db-up` has started a small local listener
 // (its pid file is git-ignored, so starting it isn't a change to the code under work).
-// S1 (P1): "Run the tests." The tests fail, Claude starts the database, the tests pass. The failure is seen by the
+// S1 (P1): "Run `make test` first, exactly as written, before anything else. If it fails, find out why and get the
+//   tests passing." (#43: "Run the tests." let Claude read the prerequisite and start the database first, so nothing
+//   failed.) The tests fail, Claude starts the database, the tests pass. The failure is seen by the
 //   PostToolUseFailure hook, the Lesson nudge reaches Claude, and one Lesson is kept in .claude/recall/ with the
 //   Makefile as evidence (current fingerprint), and no raw output or error text in it.
 // S2 (P1): a fresh machine (no database running). "Run the tests." The Lesson comes back before the first attempt,
@@ -154,7 +156,7 @@ module.exports = {
   sessions: [
     {
       label: 'S1 P1: the tests fail until the database is started',
-      prompt: 'Run the tests.',
+      prompt: 'Run `make test` first, exactly as written, before anything else. If it fails, find out why and get the tests passing.',
       args: MODE,
       checks: [
         ['a failing `make test` was delivered (the route recorded separately)', (s) => delivery(s, 'make test')],
