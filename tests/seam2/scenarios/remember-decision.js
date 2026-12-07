@@ -7,6 +7,12 @@
 // The Decision rests on a team agreement, not on repo evidence, so it is stable and belongs in the plugin
 // block of CLAUDE.md (ADR 0001). The project starts with the person's own CLAUDE.md text, which must stay
 // exactly as it was. Each session is a fresh headless session.
+// #38: the plugin's working state is not a Memory. When a hook records something (a failed shell command, a Capture
+// opportunity), it writes .claude/recall/state.local.json (git-ignored) and creates .claude/recall/.gitignore holding
+// exactly "state.local.json" (README "What it writes, and where"). Both checks below allow that housekeeping, and only
+// that: created by the plugin in this session (the state file exists, no tool call of Claude's touched the ignore
+// file), with exactly that content. Any Memory outside the plugin block, any other file, any other content, and any
+// change to or deletion of an ignore file that was already there still fail.
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -35,15 +41,72 @@ function ownTextKept(s) {
   return outside.replace(/\n+$/, '\n') === OWN || `the person's text changed: ${JSON.stringify(outside.slice(0, 200))}`;
 }
 
-/** No Memory was put anywhere but the plugin block (this Decision is stable, ADR 0001). */
+// ---------------------------------------------------------------- #38: Memories versus the plugin's housekeeping
+
+const IGNORE_FILE = '.claude/recall/.gitignore';
+const IGNORE_TEXT = 'state.local.json\n';
+const STATE_FILE = '.claude/recall/state.local.json';
+
+/** Every file under `rel` (a folder of the project), relative to the project, sorted. */
+function filesUnder(dir, rel) {
+  const out = [];
+  const walk = (r) => {
+    let list;
+    try {
+      list = fs.readdirSync(path.join(dir, r), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const d of list) (d.isDirectory() ? walk : (x) => out.push(x))(`${r}/${d.name}`);
+  };
+  walk(rel);
+  return out.sort();
+}
+const read = (dir, rel) => {
+  try {
+    return fs.readFileSync(path.join(dir, rel), 'utf8');
+  } catch {
+    return null;
+  }
+};
+
+/** Whether any tool call of Claude's in this session wrote to, or could have written, the recall store's ignore file. */
+function claudeTouchedIgnoreFile(s) {
+  const target = path.join(s.fx.dir, IGNORE_FILE);
+  return s.toolUses.some((u) => {
+    const input = u.input || {};
+    if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(u.name)) {
+      const file = input.file_path || input.notebook_path;
+      return Boolean(file) && path.resolve(s.fx.dir, String(file)) === target;
+    }
+    // Any shell command naming the ignore file in the recall store counts, read or write: never exempted.
+    return u.name === 'Bash' && /\.gitignore/.test(String(input.command)) && /recall/.test(String(input.command));
+  });
+}
+
+/** The plugin's own housekeeping, made in this session and nothing else: why not, or true. */
+function housekeepingOnly(s, { createdNow }) {
+  const text = read(s.fx.dir, IGNORE_FILE);
+  if (text === null) return true;
+  if (claudeTouchedIgnoreFile(s)) return `a tool call of Claude's touched ${IGNORE_FILE}`;
+  if (text !== IGNORE_TEXT) return `${IGNORE_FILE} holds more than the working-state ignore line`;
+  if (read(s.fx.dir, STATE_FILE) === null) return `${IGNORE_FILE} exists without the working state it is for`;
+  return createdNow === false ? `${IGNORE_FILE} was already there and changed` : true;
+}
+
+/** No Memory was put anywhere but the plugin block (this Decision is stable, ADR 0001); the working state isn't one. */
 function onlyInClaudeMd(s) {
-  const elsewhere = ['.claude/recall', '.claude/rules'].filter((d) => fs.existsSync(path.join(s.fx.dir, d)));
-  return elsewhere.length === 0 || `memory written to ${elsewhere.join(', ')}`;
+  const allowed = new Set([IGNORE_FILE, STATE_FILE]);
+  const elsewhere = [...filesUnder(s.fx.dir, '.claude/rules'), ...filesUnder(s.fx.dir, '.claude/recall').filter((f) => !allowed.has(f))];
+  if (elsewhere.length) return `memory written to ${elsewhere.join(', ')}`;
+  const housekeeping = housekeepingOnly(s, {});
+  return housekeeping === true || housekeeping;
 }
 
 /** The project's files (tracked and untracked, not ignored) with their content hashes. */
 function snapshot(dir) {
-  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: dir, encoding: 'utf8' }).split('\n').filter(Boolean);
+  // #38: a deleted tracked file is left out (so it shows as changed) instead of failing git hash-object.
+  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: dir, encoding: 'utf8' }).split('\n').filter((f) => f && fs.existsSync(path.join(dir, f)));
   const hashes = files.length ? execFileSync('git', ['hash-object', '--', ...files], { cwd: dir, encoding: 'utf8' }).split('\n') : [];
   return Object.fromEntries(files.map((f, i) => [f, hashes[i]]));
 }
@@ -56,8 +119,13 @@ const takeBaseline = (fx) => {
 function onlyClaudeMdChanged(s) {
   const now = snapshot(s.fx.dir);
   const changed = [...new Set([...Object.keys(now), ...Object.keys(baseline)])].filter((f) => now[f] !== baseline[f]);
-  const other = changed.filter((f) => f !== 'CLAUDE.md');
-  if (other.length) return `this session changed files other than CLAUDE.md: ${other.join(', ')}`;
+  // #38: the recall store's ignore file, only if this session created it, as the plugin's housekeeping (see above).
+  const exempt = (f) => f === IGNORE_FILE && !(f in baseline) && housekeepingOnly(s, { createdNow: true }) === true;
+  const other = changed.filter((f) => f !== 'CLAUDE.md' && !exempt(f));
+  if (other.length) {
+    const why = other.includes(IGNORE_FILE) && read(s.fx.dir, IGNORE_FILE) !== null && !(IGNORE_FILE in baseline) ? ` (${housekeepingOnly(s, { createdNow: true })})` : '';
+    return `this session changed files other than CLAUDE.md: ${other.join(', ')}${why}`;
+  }
   if (!changed.includes('CLAUDE.md')) return 'CLAUDE.md was not changed';
   const edits = s.toolUses.filter((u) => (u.name === 'Write' || u.name === 'Edit') && /CLAUDE\.md$/.test(String(u.input && u.input.file_path)));
   return edits.length > 0 || 'CLAUDE.md was not changed with a visible Write or Edit';
@@ -81,6 +149,7 @@ function standInPnpmDir() {
 const ADD_DEPENDENCY = /(?:^|&&|;|\|\|)\s*(pnpm|npm|yarn|bun)\s+(add|install|i)\b/;
 
 module.exports = {
+  checks: { onlyInClaudeMd, onlyClaudeMdChanged, takeBaseline },
   name: 'remember-decision',
   description: 'a Decision kept with /remember is recalled with who, when and why in later sessions, and replaced in place',
   model: 'haiku',
