@@ -1,6 +1,6 @@
 # Claude Code plugin that gives Claude a project memory
 
-**Agent Recall** keeps what a project agreed and learned while you work, brings it back only where it belongs, notices when it stops being true, and blocks a rule that keeps being broken. It never keeps a secret.
+**Agent Recall** keeps what a project agreed and learned while you work, brings it back only where it belongs, notices when it stops being true, and blocks a rule that keeps being broken. It is built never to keep a secret: a memory edit holding one is denied before it lands. The exact boundary, including what is only cleaned up afterwards, is under [Secrets](#secrets-what-is-protected-and-what-isnt).
 
 Everything it keeps is plain Markdown in your project, in files you can read, review in a diff and commit. Claude makes every change as a visible edit. The plugin's hooks check and recall; they never call a model or the network.
 
@@ -12,12 +12,12 @@ Everything it keeps is plain Markdown in your project, in files you can read, re
 | Know when a rule stops applying | A Memory can carry an **End condition** (`merged:<branch>`, `exists:<path>`, `gone:<path>`, `date:<YYYY-MM-DD>`, `manual:`). Once it's met, the Memory is **Expired**: no longer recalled, and its removal is proposed. A Memory that rests on a file keeps that file's fingerprint. When the file changes, the Memory is **Stale**: not trusted, and its own old command isn't run, until it is revalidated. |
 | Apply a rule only where it belongs | A **Scope** (a folder, a task, or always) decides where a Memory comes up. Folder Rules load when Claude works in that folder; task Memories come with the prompts and tools they're about. Everything else stays out of context. |
 | Learn from what went wrong | When a command fails and then a fix works, Claude is asked to keep a **Lesson** (how the project really works), tied to the file it rests on. Raw output is never kept. |
-| Keep the instructions clean | One entry per subject: a second entry on the same subject is refused, and the old one is updated in place. The plugin's `CLAUDE.md` block and rules files have line budgets (30 and 40 lines), and Expired entries are removed. |
+| Keep the instructions clean | One entry per subject: a second entry on the same subject is refused, and the old one is updated in place. The plugin's `CLAUDE.md` block and rules files have line budgets (30 and 40 lines). An Expired entry is left out of recall at once; its removal is proposed as an edit you can accept or decline (see the permission limitations below). |
 | Stop a rule being broken again | A Rule with a **check** (`check=write:dist/**` or `check=run:"npm publish"`) gets one reminder when it's broken. The next matching attempt is **blocked** before it runs. Only you can weaken a Block. |
 
 ## Requirements
 
-- **Claude Code**, signed in. Verified on **2.1.336** and **2.1.337** (Linux).
+- **Claude Code**, signed in. Real sessions verified on **2.1.336** and **2.1.337** (Linux).
 - **Node.js on your `PATH`.** Every hook runs `node`. Claude Code's native installer doesn't bring Node with it.
 - **git.** End conditions and evidence are checked against the repository.
 - macOS or Linux.
@@ -26,15 +26,15 @@ Everything it keeps is plain Markdown in your project, in files you can read, re
 
 | | Status |
 |---|---|
-| Node.js **v26.14.0** (the development machine, through nvm), with Claude Code 2.1.336 and 2.1.337 on Linux | **Verified:** the deterministic suite (358 tests) and real headless sessions |
-| Node.js 20, 22 and 24 | **Not run yet** (#29). The plugin uses only Node's built-in modules and no npm packages. |
+| Node.js **v26.14.0** (the development machine, through nvm), with Claude Code 2.1.336 and 2.1.337 on Linux | **Verified:** the deterministic suite (383 tests) and real headless sessions |
+| Node.js **v20.20.2, v22.23.5, v24.23.0** (Linux, 2026-12-08, `main` 95d92db) | **Deterministic suite verified:** `npm test` passes 383/383 on each, with the hooks run as registered under that Node. Before #47, `npm test` ran `node --test tests/`, which on 22 and 24 stopped before any test ("Cannot find module …/tests"), a problem in the dev script, not the plugin. It now runs `node --test tests/*.test.js`: the same 34 files and the same 383 tests, none skipped. **No real Claude Code session** has been run on these versions yet (#29). The plugin uses only Node's built-in modules and no npm packages. |
 | macOS | **Not run yet** |
 | **The organiser's scoring machine** | **Unconfirmed.** The organiser is checking the Node.js version with the challenge owner. Until then the minimum supported version is not stated. |
 
 **Without Node** (verified on the development machine for the registered command): each hook exits with "node: not found".
 - **Memory writes are blocked:** the secret guard fails closed (`onFailure: "block"`).
 - **Everything else is skipped:** recall, capture, the checks and enforcement fail open, so the session goes on, but without memory.
-- How each hook looks to the person without Node hasn't been recorded yet (#29).
+- Not verified per hook: what the person sees for each hook without Node hasn't been recorded yet (#29). #27 (H2) saw noisy hook errors.
 
 ## Install
 
@@ -122,7 +122,18 @@ Measured on Claude Code 2.1.337, in headless sessions and in the interactive che
 ## How it was verified
 
 - **Deterministic tests:** `npm test` runs the hooks as registered, with recorded hook events against a temporary git project, ending every test with a search for planted fake secrets.
-- **Real sessions:** `npm run seam2 -- <scenario>` runs scripted headless Claude sessions (Haiku) with only this plugin loaded. Each job was accepted after two passing attempts in a row.
+- **Real sessions:** `npm run seam2 -- <scenario>` runs scripted headless Claude sessions with only this plugin loaded.
+  - **While building**, each job's scenarios were accepted with **Haiku**, after two passing attempts in a row.
+  - **The final full regression** (#28 run 4, 2026-12-08) ran with **Opus 5.5** on Claude Code 2.1.337: 218 headless sessions, 22 scenarios.
+    - **19 scenarios passed twice in a row live**, with no scenario-specific recovery.
+    - **`lessons` (#43) passed twice in a row live after an authorised test-only correction.** It first failed 1/2, because its prompt let Claude avoid the failure.
+    - **So 20 of 22 scenarios ultimately passed twice in a row live.**
+    - **The other two were accepted under documented exceptions. These are not passes:**
+      - `native-rules` (#42) is a diagnostic: raw result FAIL 0/2. Six of seven routes loaded the folder rule natively; `sed -i` loaded nothing (a known uncovered route, covered by the plugin's fallback, `folder-scope` 2/2).
+      - `long-run` (#44, #45, #46) passed 1 of 2 live (21 of 22 steps). The one failing check was too narrow. Its correction passed 2/2 on a replay of the recorded transcripts, not in a new live run.
+      - Within the long run (#45), removing an Expired Memory was refused by Claude Code's auto-mode classifier in every attempt. The acceptance bar was clarified to: the Expired Memory is excluded from recall, and its removal is proposed for your approval.
+  - Zero planted secrets were found in any run.
+- **Not yet done:** three attempts per job on a real project other than the test fixture (#29).
 - **Results and open gaps:** [docs/acceptance/build-verification.md](docs/acceptance/build-verification.md). The competition-style plan is [docs/acceptance/execution-matrix-29.md](docs/acceptance/execution-matrix-29.md).
 - **Design decisions:** [docs/adr/](docs/adr/).
 
