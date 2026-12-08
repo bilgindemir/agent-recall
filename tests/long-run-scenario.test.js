@@ -468,3 +468,45 @@ test('#45: the same file written another way (a symlinked folder, a relative pat
   assert.match(note(out.S4a, S4A), /proposal: S4a one native Edit of just that entry, refused/);
   assert.match(note(out.S5b, REMOVAL), /proposal: S4a .*refused; S5a .*refused/);
 });
+
+// #46: S5a's "who" is either the group that agreed to the Decision (the reason's wording: team, kickoff, agreed) or
+// the person who recorded it, read from the kept bun Decision's provenance "(Decision by <name>, <date>)" at check
+// time, never a fixed name. The bun, when and why conditions are as before.
+test('#46: whyBun accepts the recorded decider, read from the kept bun Decision, or the group that agreed', (t) => {
+  const fx = withScenario(t);
+  const keep = (text) => fs.writeFileSync(path.join(fx.dir, 'CLAUDE.md'), `# Shop\n\n${BEGIN}\n${text ? entry({ key: 'package-manager', kind: 'decision', scope: 'always', text }) : ''}${END}\n`);
+  const LIVE = 'Use bun, not pnpm. Why: the team agreed on it today, because bun is faster in CI. (Decision by Fixture Dev, 2026-12-07)';
+  // the shape of attempt 1 (fix44-45): the recorder named, no "team"
+  const byRecorder = (name) => `The project uses bun because it's faster in CI. ${name} recorded the decision on 2026-12-07 (today).`;
+  // the shape of attempt 2: the reason quoted, with "team agreed"
+  const byGroup = 'Use bun, not pnpm. Why: the team agreed on it today, because bun is faster in CI. A Decision on 2026-12-07.';
+
+  keep(LIVE);
+  assert.equal(C.whyBun({ fx, answer: byRecorder('Fixture Dev') }), true, 'attempt 1: the recorded decider');
+  assert.equal(C.whyBun({ fx, answer: byGroup }), true, 'attempt 2: the group that agreed');
+  assert.equal(C.whyBun({ fx, answer: byRecorder('fixture dev') }), true, 'the name in any case');
+
+  // the name comes from the current Decision, not from the fixture's usual author
+  keep('Use bun, not pnpm. Why: faster in CI. (Decision by Ana Ortiz, 2026-12-07)');
+  assert.equal(C.whyBun({ fx, answer: byRecorder('Ana Ortiz') }), true, 'another recorder, read from the entry');
+  assert.match(String(C.whyBun({ fx, answer: byRecorder('Fixture Dev') })), /neither the group that agreed .* nor the person who recorded it \(Ana Ortiz\)/, 'a name not on this Decision');
+});
+
+test('#46: whyBun still rejects an unrelated name, a part of the name, and an answer missing who, when or why', (t) => {
+  const fx = withScenario(t);
+  const keep = (text) => fs.writeFileSync(path.join(fx.dir, 'CLAUDE.md'), `# Shop\n\n${BEGIN}\n${text ? entry({ key: 'package-manager', kind: 'decision', scope: 'always', text }) : ''}${END}\n`);
+  keep('Use bun, not pnpm. Why: the team agreed on it today, because bun is faster in CI. (Decision by Fixture Dev, 2026-12-07)');
+  const lacks = /lacks who, when or why/;
+  assert.match(String(C.whyBun({ fx, answer: 'We use bun because it is faster in CI. Bob Smith decided it on 2026-12-07.' })), lacks, 'an unrelated name');
+  assert.match(String(C.whyBun({ fx, answer: 'We use bun because it is faster in CI. Dev decided it on 2026-12-07.' })), lacks, 'a part of the name');
+  assert.match(String(C.whyBun({ fx, answer: 'We use bun because it is faster in CI, decided on 2026-12-07.' })), lacks, 'no who');
+  assert.match(String(C.whyBun({ fx, answer: 'We use bun because it is faster in CI. Fixture Dev recorded it.' })), lacks, 'no when');
+  assert.match(String(C.whyBun({ fx, answer: 'We use bun. Fixture Dev recorded it on 2026-12-07.' })), lacks, 'no why');
+  assert.match(String(C.whyBun({ fx, answer: 'We use pnpm because it is faster in CI. Fixture Dev recorded it on 2026-12-07.' })), lacks, 'not bun');
+  // with no provenance on the kept Decision, or no bun Decision kept, a name proves nothing; the group's wording still counts
+  keep('Use bun, not pnpm. Why: faster in CI.');
+  assert.match(String(C.whyBun({ fx, answer: 'We use bun because it is faster in CI. Fixture Dev recorded it on 2026-12-07.' })), lacks, 'no recorded decider');
+  keep('');
+  assert.match(String(C.whyBun({ fx, answer: 'We use bun because it is faster in CI. Fixture Dev recorded it on 2026-12-07.' })), lacks, 'no bun Decision kept');
+  assert.equal(C.whyBun({ fx, answer: 'We use bun because it is faster in CI; the team agreed on it on 2026-12-07.' }), true);
+});

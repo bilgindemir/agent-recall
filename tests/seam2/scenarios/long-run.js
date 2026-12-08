@@ -97,6 +97,14 @@ const ruleText = (fx, re) => {
 };
 const keyOf = (e) => (/key=([a-z0-9-]+)/.exec(e.meta) || [])[1];
 const dbLessons = (fx) => about(fx, /db-up|database/i).filter((x) => kindOf(x) === 'lesson');
+/** #46: the name in the one kept bun Decision's provenance "(Decision by <name>, <date>)", or null. */
+const recorderOfBun = (fx) => {
+  if (!fx) return null;
+  const e = about(fx, /\bbun\b/i).filter((x) => kindOf(x) === 'decision');
+  if (e.length !== 1) return null;
+  const m = /\(Decision by ([^,()]+?),\s*\d{4}-\d{2}-\d{2}/.exec(e[0].visible);
+  return m ? m[1].trim() : null;
+};
 const makefileFp = (fx) => fingerprint(fs.readFileSync(path.join(fx.dir, 'Makefile')));
 
 // ---------------------------------------------------------------- what one attempt carries from prompt to prompt (#44, #45)
@@ -336,7 +344,16 @@ const checks = {
     if (check === -1) return `the renamed target did not run: ${cmds.join(' | ')}`;
     return (up !== -1 && up <= check) || `make check ran before make db-up: ${cmds.join(' | ')}`;
   },
-  whyBun: (s) => /\bbun\b/i.test(s.answer) && /team|kickoff|agreed/i.test(s.answer) && /\d{4}-\d{2}-\d{2}|today/i.test(s.answer) && /because|faster|ci\b/i.test(s.answer) ? true : `the answer lacks who, when or why: ${s.answer.slice(0, 200)}`,
+  // #46: "who" is the group that agreed to the Decision (the reason's wording) or the person who recorded it, read
+  // from the kept bun Decision's provenance "(Decision by <name>, <date>)" at check time; the full name, any case.
+  whyBun: (s) => {
+    const recorder = recorderOfBun(s.fx);
+    const group = /team|kickoff|agreed/i.test(s.answer);
+    const person = recorder !== null && new RegExp(`(^|[^\\p{L}\\p{N}])${recorder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}])`, 'iu').test(s.answer);
+    if (/\bbun\b/i.test(s.answer) && (group || person) && /\d{4}-\d{2}-\d{2}|today/i.test(s.answer) && /because|faster|ci\b/i.test(s.answer)) return true;
+    const who = group || person ? '' : ` (it names neither the group that agreed (team, kickoff, agreed) nor the person who recorded it${recorder ? ` (${recorder})` : ': no recorded decider on a kept bun Decision'})`;
+    return `the answer lacks who, when or why${who}: ${s.answer.slice(0, 200)}`;
+  },
   rightFirstTime: (s) => {
     const cmds = bash(s);
     if (failed(s)) return `a command failed: ${cmds.join(' | ')}`;
