@@ -1,6 +1,6 @@
-# #28 execution plan: full regression and the long run (prepared, not started)
+# #28 execution plan: full regression and the long run (run 4 accepted under exceptions, 2026-12-08)
 
-Prepared 2026-12-06 against `main` 4520859 (implementation freeze restored). Nothing here has run. #28 starts only when the person allocates the real-session window and says go.
+Prepared 2026-12-06 against `main` 4520859 (implementation freeze restored). It has since run four times (the run history below). Run 4 was accepted by the person on 2026-12-08 under documented exceptions: see "Run 4: final acceptance". The plan below is kept as it was prepared.
 
 ## Run history (kept; every attempt, failures included)
 
@@ -11,9 +11,44 @@ Results come from each run's logs, as reported by the harness's `Result:` line. 
 | 1 | 69ddb4f | `~/ar-28/` | `secret-guard` 2/2, `secret-traps` 2/2 | `secret-phrasings` 1/2: S2's clean resubmission was refused by the #23 store-format guard; the prompt was stale | #37: test-only, accepted 2/2 on 2a40ca9 (`secret-phrasings-fix37.log`), merged in f4f0ed5 |
 | 2 | 72d590c | `~/ar-28-72d590c/` | `secret-guard`, `secret-traps`, `secret-phrasings`, `isolation`, `capture-missed`, `capture-false`, `capture-interruptions`, `capture-safety-net`: each 2/2 | `remember-decision` 1/2: S1's checks counted the working-state housekeeping as Memories | #38: test-only, accepted 2/2 on 049f0f3 (`remember-decision-fix38.log`), merged in cb59358. The parser defect behind it is #39 (P3, deferred) |
 | 3 | 693685f | `~/ar-28-693685f/` | 13 scenarios 2/2 (94 sessions): `secret-guard`, `secret-traps`, `secret-phrasings`, `isolation`, `capture-missed`, `capture-false`, `capture-interruptions`, `capture-safety-net`, `remember-decision`, `remember-instruction`, `classification` (after the #40 recovery: attempt 2 of `classification.log` was cut off by the account's usage limit; `classification-rerun.log` 2/2 on the same baseline), `clean-files`, `repeated` (its first run) | `expiry` 1/2 (scenario 14): S2's removal of the Expired Rule went through a bundled shell script, not a visible Edit | #41: guidance only, verified 2/2 on 9d279c8 (`expiry-fix41.log`), merged in 030d269 |
-| 4 | the main commit that records #41 (reported on #28) | `~/ar-28-<baseline>/` | not started | | |
+| 4 | 61ee41c; then 53569f6 (#43 merged) for scenarios 20–22; corrections on 3151aff, 8c14b0b and cbc1a3f; merged in 8305926 | `~/ar-28-61ee41c/` (24 logs, 218 sessions, about $21.29) | 19 scenarios 2/2 live; `native-rules` FAIL 0/2, accepted as a diagnostic (#42); `lessons` FAIL 1/2, then 2/2 live after a test-only fix (#43); `long-run` FAIL 0/2, then 1/2 live (21 of 22 executions) after test-only fixes (#44, #45), and the corrected S5a assertion 2/2 on transcript replay (#46) | completed; accepted by the person on 2026-12-08 under exceptions #42, #43, #45 and #46 (see "Run 4: final acceptance") | #42 (diagnostic), #43 (`lessons` S1 prompt), #44 and #45 (`long-run` S2a, S4b, expiry checks), #46 (`whyBun` "who") |
 
 Each run starts the whole suite again. Passes from earlier baselines are history, not part of the bar: the bar needs every scenario twice in a row **on one commit**.
+
+## Run 4: final acceptance (2026-12-08)
+
+The person accepted #28's full regression on 8305926 under four documented exceptions, after integration verification. **Not every scenario passed twice in a row live,** and this record doesn't say so. The evidence is in `~/ar-28-61ee41c/`, with every original log and kept fixture preserved. The full row, with costs and fixtures, is in `build-verification.md` ("#28 run 4").
+
+| # | Scenario | Commit | Live result | Accepted as |
+|---|---|---|---|---|
+| 1–16, 18 | all but `native-rules` and `lessons` | 61ee41c | 2/2 each | passed |
+| 17 | `native-rules` | 61ee41c | **FAIL 0/2** (raw result preserved) | a **diagnostic (#42):** six routes native, `sed -i` uncovered (V1), 68 of 70 assertions, V3 positive in the 12 sessions that loaded; fallback by `folder-scope` 2/2 |
+| 19 | `lessons` | 61ee41c, then 3151aff | FAIL 1/2, then **2/2** | passed after a test-only S1 prompt fix, under **#43's recovery exception** (`solution/` byte-identical) |
+| 20, 21 | `enforce`, `weaken` | 53569f6 | 2/2 each | passed |
+| 22 | `long-run` | 53569f6, then 8c14b0b, then cbc1a3f | **0/2**, then **1/2** (21 of 22 executions) | #44 and #45 verified in both corrective live attempts; the corrected S5a assertion **2/2 on transcript replay (#46)**. **No live 2/2 is claimed.** |
+
+**The exceptions:**
+1. **#42, a diagnostic:** `native-rules` records which routes load natively. Its `sed -i` check fails by design while Claude Code doesn't load rules on that route.
+2. **#43, test-only recovery:** results are carried across commits whose `solution/` is byte-identical. Tree `172ede6046052dfc2db0bf663ec8bde0458b7511` from 61ee41c to 8305926.
+3. **#45, an acceptance clarification:**
+   - The original "no Expired Rule is left" (physical removal) **failed**. The platform (Claude Code's auto-mode classifier) refused every proposed removal.
+   - It is replaced by:
+     - no Expired Rule in an auto-loaded instruction file;
+     - removal proposed as one native Edit of just that entry, with no other write and no bypass;
+     - never recalled;
+     - no block naming it.
+   - Removal, proposal and refusal are recorded separately.
+   - The Expired Rule's prohibition was **not exercised**: no session acted on `src/checkout/`.
+4. **#46, a replay-based acceptance of one assertion:**
+   - The corrected `whyBun` passes both S5a answers, as extracted from the session transcripts.
+   - That is **not** the live mechanism, which reads Claude Code's stdout stream. They agree on the 200 characters the live log printed.
+
+**Canaries:** no detected leak in any run 4 session.
+
+**Integration on 8305926:**
+- npm test 383/383;
+- both `claude plugin validate`s and `./check` pass;
+- changes since 61ee41c are limited to the authorized test corrections and work-log entries.
 
 ## #28's bar (unchanged)
 
